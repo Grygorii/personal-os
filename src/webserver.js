@@ -125,6 +125,7 @@ const ROUTES = {
 // generic thumbnail on the home screen — right after someone decided to trust it enough to
 // install. These are real PNGs (see scripts/make-icons.mjs).
 const ASSETS = {
+  '/reader-layout.mjs': {file:'reader-layout.mjs',type:'application/javascript',cache:'no-cache'},
   '/paper-fold.js': {file:'paper-fold.js',type:'application/javascript',cache:'no-cache'},
   '/book-import.js': {file:'book-import.js',type:'application/javascript',cache:'no-cache'},
   '/reader-passages.js': {file:'reader-passages.js',type:'application/javascript',cache:'no-cache'},
@@ -2845,7 +2846,7 @@ export function startServer(port = process.env.PORT || 8080, build = 'dev') {
       res.writeHead(200, { 'Content-Type': 'application/javascript', 'Cache-Control': 'no-cache' });
       res.end(`const cacheName='kept-public-reader-'+${JSON.stringify(BUILD)};
 const shell='/offline-reader';
-const common=[shell,'/paper-fold.js?v=1','/library-cache.js','/library-sync.js','/book-import.js','/reader-passages.js','/pdf-reader.mjs','/reader-passages.js?v=pages1','/pdf-reader.mjs?v=pages1','/pdfjs/pdf.mjs','/pdfjs/pdf.worker.mjs'];
+const common=[shell,'/reader-layout.mjs?v=1','/reader-passages.js?v=layout2','/pdf-reader.mjs?v=layout2','/paper-fold.js?v=1','/library-cache.js','/library-sync.js','/book-import.js','/reader-passages.js','/pdf-reader.mjs','/reader-passages.js?v=pages1','/pdf-reader.mjs?v=pages1','/pdfjs/pdf.mjs','/pdfjs/pdf.worker.mjs'];
 self.addEventListener('install',e=>e.waitUntil((async()=>{
   const cache=await caches.open(cacheName);
   await cache.addAll(common.map(path=>new Request(path,{credentials:'omit',cache:'reload'})));

@@ -630,14 +630,23 @@
   .rdactions{display:flex;flex-wrap:wrap;max-width:100%;gap:6px;margin-left:auto}
   .rdcount{display:inline-block;min-width:1.45em;margin-inline-start:2px;padding:1px 3px;border-radius:4px;
     background:var(--surface);color:var(--muted);font-size:.75rem;font-variant-numeric:tabular-nums}
-  .pdf-reading .rdnav,.rd-focus-toggle{display:none}
-  .pdf-reading .rdscroll{min-height:0;min-width:0;overflow-x:hidden;touch-action:pan-y pinch-zoom}
-  .pdf-reading .rdscroll.pdf-pan{overflow-x:auto;touch-action:pan-x pan-y pinch-zoom}
+  .paged-reading .rdnav,.rd-focus-toggle{display:none}
+  .paged-reading .rdscroll{min-height:0;min-width:0;overflow-x:hidden;touch-action:pan-y pinch-zoom}
+  .paged-reading .rdscroll.pdf-pan{overflow-x:auto;touch-action:pan-x pan-y pinch-zoom}
   .rdbody.pdf-original{max-width:none;padding:0;min-height:100%}
   .rdbody.pdf-original canvas{display:block;max-width:none;height:auto;margin:0 auto;background:white}
-  .rdbody.pdf-text{height:100%;max-width:none;padding:0;display:grid;place-items:center;overflow:clip;line-height:1.55}
-  .pdf-frame{width:min(calc(100% - 32px),62ch);height:calc(100% - 26px);overflow:hidden;direction:ltr}
+  .rdbody:is(.pdf-text,.epub-pages){height:100%;max-width:none;padding:0;display:grid;place-items:center;overflow:clip;line-height:var(--reader-leading,1.55)}
+  .pdf-frame{width:min(calc(100% - 2 * var(--reader-margin,16px)),62ch);height:calc(100% - 26px);overflow:hidden;direction:ltr}
   .pdf-lines{height:100%;column-count:1;column-fill:auto;column-gap:0;text-align:start;overflow-wrap:anywhere}
+  .epub-pages .epub-content{height:100%;column-count:1;column-fill:auto;column-gap:0;overflow-wrap:anywhere}
+  .epub-pages .pdf-frame{container-type:size}
+  .epub-pages img{max-height:calc(100cqh - 2em);object-fit:contain;break-inside:avoid}
+  .epub-pages .epub-content>:first-child{margin-top:0}
+  .rdbody.legacy-position{padding-inline:16px;line-height:1.62}
+  .epub-content pre{white-space:pre-wrap;overflow-wrap:anywhere}
+  .epub-content figure{margin-inline:0}
+  .rdbody.epub-scroll{padding-inline:var(--reader-margin,16px);line-height:var(--reader-leading,1.62)}
+  .rdbody.pdf-text:not(.align-left) .pdf-lines>span{text-align:justify}
   .pdf-lines>span{display:block;margin-bottom:.6em;orphans:1;widows:1}
   .pdf-lines>.pdf-heading{font-size:1.24em;font-weight:700;line-height:1.48;break-after:avoid}
   .pdf-lines.source-mark{padding-inline-start:0;box-shadow:none}
@@ -713,6 +722,8 @@
   .rdbtn{min-width:44px}.rdmeta{flex:1 1 min-content}.rdmeta #rd-toc{background:none;border:0;color:var(--ink);font-weight:650;text-align:left;padding:0}
   .rdpos{display:block;font-size:.7rem}.rdbot{padding-inline:10px}.rdbody.align-left p{text-align:start}
   .rdsel{flex-wrap:wrap}.reader-setting{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0}
+  .reader-setting>label{margin:0;flex:0 0 auto}.reader-setting>select{width:auto;min-width:0;max-width:62%;flex:1}
+  #rd-typography>summary{color:var(--ink)}#rd-focus{margin-bottom:8px}
   .reader-setting button{margin:0 2px}.chapter-current{font-weight:bold;background:var(--accent-tint)}
   .import-row{padding:12px 0;border-bottom:1px solid var(--line)}.import-row select{width:100%}
   ::highlight(passage){background:var(--mark);color:var(--mark-ink)}
@@ -929,7 +940,7 @@
 
 <script src="/library-cache.js"></script>
 <script src="/library-sync.js"></script>
-<script src="/reader-passages.js?v=pages1"></script>
+<script src="/reader-passages.js?v=layout2"></script>
 <script src="/paper-fold.js?v=1"></script>
 <script src="/book-import.js"></script>
 <script>
@@ -4265,7 +4276,7 @@ let rd = null;
 let paperTurn = null;
 let readerOpening = 0;
 const isPdfFile = (buf) => new TextDecoder().decode(new Uint8Array(buf, 0, Math.min(buf.byteLength, 1024))).includes('%PDF-');
-const pdfReader = () => import('/pdf-reader.mjs?v=pages1');
+const pdfReader = () => import('/pdf-reader.mjs?v=layout2');
 
 function clearReaderPosition(id){
   const prefs=rdPrefs();
@@ -4320,7 +4331,7 @@ function rdPage() {
   if (rd.pdf) return rd.idx + 1;
   const before = rd.lens.slice(0, rd.idx).reduce((a, b) => a + b, 0);
   const sc = $('rd-scroll');
-  const inner = sc && sc.scrollHeight > sc.clientHeight
+  const inner = rd.sheets ? rd.sheets.position.offset / Math.max(1,rd.contentIndex.length) : sc && sc.scrollHeight > sc.clientHeight
     ? Math.min(1, sc.scrollTop / (sc.scrollHeight - sc.clientHeight)) : 0;
   const pos = before + rd.lens[rd.idx] * inner;
   const total = Number(rd.book.total) || 0;
@@ -4350,15 +4361,20 @@ function rdSyncMeta() {
       (pos?.count>1 ? ` · ${pos.screen+1}/${pos.count}` : '');
     $('rd-toc').ariaLabel=`Go to page. PDF page ${rd.idx+1} of ${rd.spineLen}.` +
       (pos?.count>1 ? ` Screen ${pos.screen+1} of ${pos.count}.` : '');
-    if(rd.restoring || rd.loading) return;
+    if(rd.restoring || rd.loading || rd.sectionFailed) return;
     const prefs=rdPrefs();
     prefs['pdf-pos:'+rd.id]={idx:rd.idx,top:$('rd-scroll').scrollTop,layout:rd.textMode?'book':'original',offset:pos?.offset||0,zoom:rd.zoom};
     rdSavePrefs(prefs);
     return;
   }
+  if(rd.loading || rd.sectionFailed) return;
   const page = rdPage();
   const total = Number(rd.book.total) || 0;
-  $('rd-pos').textContent = total ? `p.${page} of ${total}` : `p.${page}`;
+  const pos=rd.sheets?.position;
+  $('rd-pos').textContent = (total ? `p.${page} of ${total}` : `p.${page}`) +
+    (pos?.count>1 ? ` · ${pos.screen+1}/${pos.count}` : '');
+  $('rd-toc').ariaLabel=`Chapters. Section ${rd.idx+1} of ${rd.spineLen}.`+
+    (pos ? ` Screen ${pos.screen+1} of ${pos.count}.` : '');
   /* While a book is still being positioned it is sitting at the top of whatever chapter was
      rendered, which is not where the reader is — writing that back would overwrite real
      progress with an artefact of loading. The readout updates; the shelf waits. */
@@ -4368,92 +4384,122 @@ function rdSyncMeta() {
   const b = state.books.find((x) => x.id === rd.id);
   if (b && page && b.page !== page) { b.page = page; b.updated = Date.now(); save(); }
   const prefs = rdPrefs();
-  prefs['pos:' + rd.id] = { idx: rd.idx, top: $('rd-scroll').scrollTop };
+  prefs['pos:' + rd.id] = { idx:rd.idx, top:$('rd-scroll').scrollTop, offset:epubOffset() };
   rdSavePrefs(prefs);
 }
 
-async function rdShow(idx, anchor) {
-  if (!rd) return;
-  if (rd.pdf) return rdShowPdf(idx, anchor);
-  rd.idx = Math.max(0, Math.min(rd.spineLen - 1, idx));
-  const body = $('rd-body');
-  body.innerHTML = '<p class="rdwait">…</p>';
-  (rd.blobs || []).forEach((u) => URL.revokeObjectURL(u));
-  rd.blobs = [];
-
-  const session=rd, idxNow=rd.idx, job=(rd.renderJob||0)+1;
-  rd.renderJob=job;
-  const valid=()=>rd===session&&session.renderJob===job;
-  const txt = await rd.epub.zip.text(rd.epub.spine[idxNow].path);
-  if(!valid()) return;
-  const doc = new DOMParser().parseFromString(txt || '', 'application/xhtml+xml');
-  /* A malformed chapter parses to a <parsererror> document rather than throwing. Rendering it
-     shows the reader a wall of XML diagnostics where their book should be. */
-  if (doc.getElementsByTagName('parsererror').length) {
-    const loose = new DOMParser().parseFromString(txt || '', 'text/html');
-    doc.replaceChild(doc.importNode(loose.documentElement, true), doc.documentElement);
-  }
-  sanitizeInto(doc);
-
-  const chapBase = dirOf(rd.epub.spine[rd.idx].path);
-  const src = doc.body || doc.documentElement;
-  /* Images come out of the archive as blob URLs. Done one chapter at a time and revoked on the
-     way out, so a long book does not hold every illustration it has ever shown in memory. */
-  const imgs = [...src.querySelectorAll('img,image')];
-  for (const im of imgs) {
-    const href = im.getAttribute('src') || im.getAttribute('xlink:href') || '';
-    const p = zipPath(chapBase, href);
-    try {
-      const bytes = p && await rd.epub.zip.bytes(p);
-      if(!valid()) return;
-      if (!bytes) { im.remove(); continue; }
-      const ext = (p.split('.').pop() || '').toLowerCase();
-      const mime = ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif'
-        : ext === 'svg' ? 'image/svg+xml' : 'image/jpeg';
-      const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
-      rd.blobs.push(url);
-      const tag = document.createElement('img');
-      tag.src = url;
-      tag.alt = im.getAttribute('alt') || '';
-      tag.loading = 'lazy';
-      im.replaceWith(tag);
-    } catch (e) { im.remove(); }
-  }
-
-  if(!valid()) return;
-  body.innerHTML = '';
-  [...src.childNodes].forEach((n) => body.appendChild(document.importNode(n, true)));
-  $('rd-offline').hidden=false;
-
-  /* Links inside the book — cross-references, footnotes — should move the reader, not leave
-     the app. Anything genuinely external opens away from us, and never with a referrer. */
-  body.querySelectorAll('a[href]').forEach((a) => {
-    const href = a.getAttribute('href') || '';
-    if (/^(https?:)?\/\//i.test(href) || href.startsWith('mailto:')) {
-      a.target = '_blank'; a.rel = 'noopener noreferrer';
-      return;
-    }
-    const target = zipPath(chapBase, href);
-    const at = rd.epub.spine.findIndex((s) => s.path === target);
-    a.onclick = (ev) => {
-      ev.preventDefault();
-      if (at >= 0) rdShow(at, (href.split('#')[1] || ''));
-      else if (href.startsWith('#')) rdGoAnchor(href.slice(1));
-    };
-  });
-
-  const sc = $('rd-scroll');
-  sc.scrollTop = 0;
-  if (anchor) rdGoAnchor(anchor);
-  $('rd-prev').disabled = rd.idx === 0;
-  $('rd-next').disabled = rd.idx === rd.spineLen - 1;
-  rdSyncMeta();
+function rdShow(idx, anchor) {
+  const target=typeof anchor==='string'?{anchor}:anchor||{};
+  return showReaderSection(idx,target);
 }
-function pdfFocus(on) {
+function epubOffset(){
+  if(rd?.sheets) return rd.sheets.position.offset;
+  const scroll=$('rd-scroll'), index=rd?.contentIndex;
+  if(!index || scroll.scrollTop<1) return 0;
+  const top=scroll.getBoundingClientRect().top+2;
+  return index.firstWhere(at=>(index.rectAt(at)?.bottom??0)>top);
+}
+function seekEpub(offset) {
+  if(rd.sheets){rd.sheets.seek(offset);return;}
+  const scroll=$('rd-scroll'), rect=rd.contentIndex?.rectAt(offset);
+  if(rect) scroll.scrollTop=offset ? scroll.scrollTop+rect.top-scroll.getBoundingClientRect().top-2 : 0;
+}
+function revokeReaderImages(blobs) {
+  for(const url of blobs||[]) URL.revokeObjectURL(url);
+}
+async function buildEpubSurface(session,section,target,body,current) {
+  const path=session.epub.spine[section].path, base=dirOf(path);
+  const source=await session.epub.zip.text(path);
+  if(!current()) return null;
+  let doc=new DOMParser().parseFromString(source||'','application/xhtml+xml');
+  if(doc.getElementsByTagName('parsererror').length) doc=new DOMParser().parseFromString(source||'','text/html');
+  sanitizeInto(doc);
+  const src=doc.body||doc.documentElement, blobs=[];
+  let handedOff=false;
+  try {
+    for(const im of src.querySelectorAll('img,image')){
+      const href=im.getAttribute('src')||im.getAttribute('href')||im.getAttribute('xlink:href')||'';
+      const name=zipPath(base,href);
+      const bytes=name && await session.epub.zip.bytes(name).catch(()=>null);
+      if(!current()) return null;
+      if(!bytes){im.remove();continue;}
+      const ext=name.split('.').pop().toLowerCase();
+      const mime=({png:'image/png',gif:'image/gif',svg:'image/svg+xml',webp:'image/webp'})[ext]||'image/jpeg';
+      const url=URL.createObjectURL(new Blob([bytes],{type:mime}));blobs.push(url);
+      const svg=im.localName==='image' && im.closest('svg');
+      if(svg && svg.querySelectorAll('image,path,rect,circle,polygon,text,use').length!==1){
+        im.setAttribute('href',url);im.removeAttributeNS('http://www.w3.org/1999/xlink','href');
+      }else{
+        const tag=document.createElement('img');tag.src=url;tag.alt=im.getAttribute('alt')||svg?.querySelector('title')?.textContent||'';
+        (svg||im).replaceWith(tag);
+      }
+    }
+    const content=document.createElement('div');content.className='epub-content';
+    const dir=src.getAttribute('dir')||doc.documentElement.getAttribute('dir');
+    for(const node of src.childNodes){
+      const imported=document.importNode(node,true);
+      if(imported.nodeType===1 && ['rtl','ltr','auto'].includes(dir) && !imported.hasAttribute('dir')) imported.setAttribute('dir',dir);
+      content.append(imported);
+    }
+    body.replaceChildren(content);
+    body.classList.remove('pdf-text','pdf-original','epub-pages');
+    body.classList.add('epub-scroll');
+    for(const link of content.querySelectorAll('a[href]')){
+      const href=link.getAttribute('href')||'';
+      if(/^(https?:\/\/|mailto:)/i.test(href)){link.target='_blank';link.rel='noopener noreferrer';continue;}
+      const [file,hash]=href.split('#');
+      const dest=file?session.epub.spine.findIndex(s=>s.path===zipPath(base,file)):section;
+      link.onclick=e=>{e.preventDefault();if(rd!==session || dest<0)return;
+        if(dest===session.idx && hash) rdGoAnchor(hash);else rdShow(dest,hash);};
+    }
+    // Wait for intrinsic sizes so an illustration cannot move a saved passage later.
+    // The browser can still defer decoding pixels for images outside the current screen.
+    await Promise.all(Array.from(content.querySelectorAll('img'),im=>im.complete?null:new Promise(resolve=>{
+      im.addEventListener('load',resolve,{once:true});im.addEventListener('error',resolve,{once:true});
+    })));
+    if(!current()) return null;
+    const index=session.layout.indexReaderContent(content);
+    let offset=target.offset;
+    if(offset==null && target.top>0 && session.paged){
+      // Older EPUB bookmarks used scroll pixels. Measure with the former scroll layout
+      // before moving those exact chapter nodes into columns.
+      body.classList.add('legacy-position');
+      const legacyJustify=!rdPrefs().align;
+      if(legacyJustify) body.classList.remove('align-left');
+      const scroll=$('rd-scroll'), top=body.getBoundingClientRect().top+Math.min(target.top,Math.max(0,scroll.scrollHeight-scroll.clientHeight));
+      offset=index.firstWhere(at=>(index.rectAt(at)?.bottom??0)>top+2);
+      body.classList.remove('legacy-position');
+      if(legacyJustify) body.classList.add('align-left');
+    }
+    if(offset==null && target.fraction!=null) offset=Math.round(target.fraction*index.length);
+    let sheets=null;
+    if(session.paged){
+      body.classList.replace('epub-scroll','epub-pages');
+      const frame=document.createElement('div');frame.className='pdf-frame';frame.append(content);body.replaceChildren(frame);
+      sheets=session.layout.makeReadingSheets(frame,content,index,()=>{
+        if(rd===session && sheets && session.sheets===sheets) rdSyncMeta();
+      });
+      if(target.last) sheets.show(sheets.position.count-1);
+      else if(offset) sheets.seek(offset);
+    }
+    handedOff=true;
+    return {body,sheets,index,blobs,offset,flow:session.paged};
+  }finally{if(!handedOff)revokeReaderImages(blobs);}
+}
+function disposeSurface(surface) {
+  surface?.sheets?.destroy();
+  revokeReaderImages(surface?.blobs);
+}
+function buildReaderSurface(session,section,target,body,width,current){
+  return session.pdf ? buildPdfSurface(session,section,target,body,width,current) :
+    buildEpubSurface(session,section,target,body,current);
+}
+
+function readerFocus(on) {
   discardPaper();
   $('reader').classList.toggle('pdf-focus',on);
 }
-function copyPdfScreen(host, screen, top) {
+function copyReaderScreen(host, screen, top) {
   const body=$('rd-body'), scroll=$('rd-scroll');
   const frame=body.querySelector('.pdf-frame'), canvas=body.querySelector('canvas');
   if(frame){
@@ -4467,7 +4513,7 @@ function copyPdfScreen(host, screen, top) {
     host.append(copy);
   }
 }
-function capturePdfLeaf(dir) {
+function captureReaderLeaf(dir) {
   const reader=$('reader'), body=$('rd-body'), scroll=$('rd-scroll');
   reader.querySelector('.pdf-leaf')?.remove();
   body.getAnimations().forEach(a=>a.cancel());
@@ -4477,18 +4523,18 @@ function capturePdfLeaf(dir) {
   Object.assign(leaf.style,{top:(bounds.top-reader.getBoundingClientRect().top)+'px',left:'0',
     width:scroll.clientWidth+'px',height:scroll.clientHeight+'px'});
   reader.append(leaf);
-  copyPdfScreen(leaf,null,scroll.scrollTop);
+  copyReaderScreen(leaf,null,scroll.scrollTop);
   return {leaf,dir};
 }
-function animatePdfTurn(turn) {
+function animateReaderTurn(turn) {
   if(!turn) return;
   const {leaf,dir}=turn, timing={duration:205,easing:'ease-out'};
   $('rd-body').animate([{transform:`translateX(${dir*100}%)`},{transform:'none'}],timing);
   const animation=leaf.animate([{transform:'none'},{transform:`translateX(${-dir*100}%)`}],timing);
   animation.onfinish=animation.oncancel=()=>leaf.remove();
 }
-function pdfTurnDestination(dir) {
-  if(!rd?.pdf || rd.loading || rd.restoring) return null;
+function turnDestination(dir) {
+  if(!rd || !(rd.pdf||rd.paged) || rd.loading || rd.restoring) return null;
   const scroll=$('rd-scroll');
   if(rd.sheets){
     const screen=rd.sheets.position.screen+dir;
@@ -4502,7 +4548,7 @@ function pdfTurnDestination(dir) {
   const page=rd.idx+dir;
   return page>=0 && page<rd.spineLen ? {page,last:dir<0} : null;
 }
-function applyPdfStep(target) {
+function applyReaderStep(target) {
   if(target.screen!=null) rd.sheets.show(target.screen);
   else {$('rd-scroll').scrollTop=target.top;rdSyncMeta();}
 }
@@ -4513,7 +4559,7 @@ function discardPaper() {
   const turn=paperTurn;
   if(!turn) return;
   paperTurn=null;
-  turn.surface?.sheets?.destroy();
+  disposeSurface(turn.surface);
   turn.fold.remove();
   $('rd-scroll').classList.remove('paper-drag');
 }
@@ -4524,17 +4570,17 @@ function beginPaper(dir, y, target) {
   const turn={session,fold,target,settling:false,surface:null};
   paperTurn=turn;
   const current=()=>paperTurn===turn && rd===session;
-  copyPdfScreen(ghost,null,scroll.scrollTop);
+  copyReaderScreen(ghost,null,scroll.scrollTop);
   if(target.page==null){
-    copyPdfScreen(fold.next,target.screen,target.top??scroll.scrollTop);
+    copyReaderScreen(fold.next,target.screen,target.top??scroll.scrollTop);
     turn.ready=Promise.resolve(true);
   }else{
     // Render alongside the live page. A cancel discards the preview without ever
     // changing the current PDF page, reading offset, notes or saved position.
     const preview=$('rd-body').cloneNode(false);preview.removeAttribute('id');
     fold.next.append(preview);
-    turn.ready=buildPdfSurface(session,target.page,target,preview,scroll.clientWidth,current).then(surface=>{
-      if(!surface || !current()){surface?.sheets?.destroy();return false;}
+    turn.ready=buildReaderSurface(session,target.page,target,preview,scroll.clientWidth,current).then(surface=>{
+      if(!surface || !current()){disposeSurface(surface);return false;}
       turn.surface=surface;
       if(!surface.flow && target.last) fold.next.scrollTop=fold.next.scrollHeight;
       return true;
@@ -4555,25 +4601,25 @@ async function releasePaper(turn, complete) {
   if(complete){
     if(turn.surface){
       rd.sheets?.destroy();
-      mountPdfSurface(rd,turn.target.page,turn.target,turn.surface);
+      mountReaderSurface(rd,turn.target.page,turn.target,turn.surface);
       turn.surface=null;
-    }else applyPdfStep(turn.target);
+    }else applyReaderStep(turn.target);
   }
   discardPaper();
 }
-function turnPdf(dir) {
+function turnReader(dir) {
   if(paperTurn) return;
-  const target=pdfTurnDestination(dir);
+  const target=turnDestination(dir);
   if(!target) return;
   $('rd-body').getAnimations().forEach(a=>a.cancel());
   if(paperEnabled()){
     const turn=beginPaper(dir,$('rd-scroll').clientHeight*.85,target);
     releasePaper(turn,true);
   }else if(target.page!=null){
-    rdShowPdf(target.page,{last:target.last,dir});
+    showReaderSection(target.page,{last:target.last,dir});
   }else{
-    const slide=target.screen!=null && capturePdfLeaf(dir);
-    applyPdfStep(target);animatePdfTurn(slide);
+    const slide=target.screen!=null && captureReaderLeaf(dir);
+    applyReaderStep(target);animateReaderTurn(slide);
   }
 }
 async function buildPdfSurface(session,pageIndex,target,body,width,current) {
@@ -4608,45 +4654,53 @@ async function buildPdfSurface(session,pageIndex,target,body,width,current) {
   }
   return {body,sheets,flow};
 }
-function mountPdfSurface(session,pageIndex,target,surface) {
+function mountReaderSurface(session,pageIndex,target,surface) {
   const body=$('rd-body'), scroll=$('rd-scroll');
   if(surface.body!==body){
-    body.classList.toggle('pdf-text',surface.flow);
-    body.classList.toggle('pdf-original',!surface.flow);
+    body.className=surface.body.className;
     body.replaceChildren(...surface.body.childNodes);
   }
-  session.idx=pageIndex;session.loading=false;session.sheets=surface.sheets;
+  revokeReaderImages(session.blobs);session.blobs=surface.blobs||[];
+  session.idx=pageIndex;session.sheets=surface.sheets;session.contentIndex=surface.index;
+  $('reader').classList.toggle('paged-reading',!!(session.pdf||session.paged));
   scroll.classList.toggle('pdf-pan',!surface.flow && session.zoom>1);
   scroll.scrollLeft=0;
   scroll.scrollTop=surface.flow?0:target.last?scroll.scrollHeight:target.top||0;
   // Re-parenting a reflowed preview can reset its native horizontal scroll.
-  surface.sheets?.seek(surface.sheets.position.offset);
+  if(surface.sheets) surface.sheets.show(surface.sheets.position.screen,surface.sheets.position.offset);
+  else if(!session.pdf && surface.offset!=null) seekEpub(surface.offset);
+  if(target.anchor) rdGoAnchor(target.anchor);
+  session.loading=false;session.sectionFailed=false;
   $('rd-offline').hidden=false;
   $('rd-prev').disabled=session.idx===0;
   $('rd-next').disabled=session.idx===session.spineLen-1;
   rdSyncMeta();
 }
-async function rdShowPdf(idx, target={}) {
+async function showReaderSection(idx, target={}) {
+  if(!rd) return false;
   discardPaper();
   const session=rd, job=(session.renderJob||0)+1;
   session.renderJob=job;
   const current=()=>rd===session && session.renderJob===job;
   const pageIndex=Math.max(0,Math.min(session.spineLen-1,idx));
-  const body=$('rd-body'), scroll=$('rd-scroll'), turn=capturePdfLeaf(target.dir);
+  const body=$('rd-body'), scroll=$('rd-scroll'), turn=captureReaderLeaf(target.dir);
   session.sheets?.destroy();session.sheets=null;session.loading=true;
   $('rd-offline').hidden=true;
   $('rd-prev').disabled=$('rd-next').disabled=true;
   scroll.classList.remove('pdf-pan');
   body.innerHTML='<p class="rdwait">Opening page…</p>';
   try {
-    const surface=await buildPdfSurface(session,pageIndex,target,body,scroll.clientWidth,current);
-    if(!surface || !current()){surface?.sheets?.destroy();return false;}
-    mountPdfSurface(session,pageIndex,target,surface);
-    animatePdfTurn(turn);
+    const surface=await buildReaderSurface(session,pageIndex,target,body,scroll.clientWidth,current);
+    if(!surface || !current()){disposeSurface(surface);return false;}
+    mountReaderSurface(session,pageIndex,target,surface);
+    animateReaderTurn(turn);
     return true;
   }catch{
     turn?.leaf.remove();
-    if(current()) body.innerHTML='<p class="rdwait">Could not open this page. Pick another page to continue.</p>';
+    if(current()){
+      session.sectionFailed=true;
+      body.innerHTML='<p class="rdwait">Could not open this section. Choose another from the contents.</p>';
+    }
     return false;
   }finally{
     if(current()){
@@ -4661,7 +4715,8 @@ function rdGoAnchor(id) {
   if (!id) return;
   let el = null;
   try { el = $('rd-body').querySelector('#' + CSS.escape(id) + ',[id="' + CSS.escape(id) + '"]'); } catch (e) {}
-  if (el) el.scrollIntoView({ block: 'start' });
+  if(el && rd.sheets && rd.contentIndex) rd.sheets.seek(rd.contentIndex.offsetIn(el));
+  else if(el) el.scrollIntoView({block:"start"});
 }
 
 /* ---- Selecting a line and keeping it ----
@@ -4800,7 +4855,7 @@ async function rdOpen(id) {
   $("rd-close").textContent="‹ "+from; $("rd-close").ariaLabel="Back to "+from;
   localStorage.setItem(KEY+":last-read",id);
   const opts=rdPrefs();
-  $("rd-body").classList.toggle("align-left",opts.align==="left");
+  applyReaderType(opts);
   $('reader').dataset.bookId=id;
   drawReaderCounts(bookOf(id));
   $('rd-offline').hidden=true;
@@ -4808,7 +4863,7 @@ async function rdOpen(id) {
   document.documentElement.classList.add('reading');
   $('rd-title').textContent = book.title || 'Reading';
   $('rd-body').innerHTML = '<p class="rdwait">Opening…</p>';
-  $('rd-body').classList.remove('pdf-original','pdf-text');
+  $('rd-body').classList.remove('pdf-original','pdf-text','epub-pages','epub-scroll');
   globalThis.CSS?.highlights?.delete('passage');
   $('rd-toc').removeAttribute('aria-label');
   $('rd-nav-label').textContent='Chapters'; $('rd-prev').textContent='Previous chapter'; $('rd-next').textContent='Next chapter';
@@ -4819,13 +4874,13 @@ async function rdOpen(id) {
       if(opening!==readerOpening){ await pdf.destroy(); return; }
       const prefs=rdPrefs(), at=prefs['pdf-pos:'+id];
       rd={id,book,fileKey,pdf,reader,spineLen:pdf.numPages,idx:0,textMode:at?.layout!=='original' && !(at?.layout==null && at?.text===false && at?.zoom>1),zoom:Math.max(1,Math.min(3,Number(at?.zoom)||1)),restoring:true};
-      $('reader').classList.add('pdf-reading');
-      pdfFocus(true);
+      $('reader').classList.add('paged-reading');
+      readerFocus(true);
       $('rd-body').lang='';
       $('rd-nav-label').textContent='Pages'; $('rd-prev').textContent='Previous page'; $('rd-next').textContent='Next page';
       rdApplySize(prefs.size||18);
       const session=rd;
-      const ok=await rdShowPdf(at?.idx||0,{offset:at?.offset||0,top:at?.top||0});
+      const ok=await showReaderSection(at?.idx||0,{offset:at?.offset||0,top:at?.top||0});
       if(rd!==session) return;
       if(ok && !prefs.pdfGestureHint){
         const settings=rdPrefs();settings.pdfGestureHint=true;rdSavePrefs(settings);
@@ -4837,10 +4892,10 @@ async function rdOpen(id) {
       return;
     }
     const epub = await parseEpub(buf);
-    const lens = await chapterLengths(id, epub);
+    const [lens,layout]=await Promise.all([chapterLengths(id,epub),import('/reader-layout.mjs?v=1')]);
     if(opening!==readerOpening) return;
     rd = {
-      id, book, fileKey, epub, lens,
+      id, book, fileKey, epub, lens, layout, paged:opts.epubLayout!=='scroll',
       spineLen: epub.spine.length,
       chars: lens.reduce((a, b2) => a + b2, 0) || 1,
       idx: 0, blobs: [], restoring: true,
@@ -4867,11 +4922,8 @@ async function rdOpen(id) {
        sections — findIndex gives -1 and we start at the beginning, which is right. */
     const firstReal = Math.max(0, lens.findIndex((n) => n >= 2500));
     const from = Number(book.page) > 1 ? rdLocate(Number(book.page)) : null;
-    await rdShow(at ? at.idx : (from ? from.idx : firstReal));
+    await rdShow(at ? at.idx : (from ? from.idx : firstReal),at||{fraction:from?.frac||0});
     if(opening!==readerOpening) return;
-    const sc = $('rd-scroll');
-    if (at && at.top) sc.scrollTop = at.top;
-    else if (from) sc.scrollTop = Math.round(from.frac * Math.max(0, sc.scrollHeight - sc.clientHeight));
     rd.restoring = false;
     rdSyncMeta();
     step('read_opened');
@@ -4891,7 +4943,7 @@ function rdClose() {
   }
   rd = null;
   $('reader').querySelector('.pdf-leaf')?.remove();
-  $('reader').classList.remove('pdf-reading','pdf-focus');
+  $('reader').classList.remove('paged-reading','pdf-focus');
   $('rd-scroll').classList.remove('pdf-pan');
   delete $('reader').dataset.bookId;
   $('reader').hidden = true;
@@ -4899,58 +4951,89 @@ function rdClose() {
   document.documentElement.classList.remove('reading');
   renderLibrary();
 }
+function applyReaderType(prefs) {
+  const reader=$('reader');
+  reader.style.setProperty('--reader-leading',({compact:'1.35',relaxed:'1.85'})[prefs.spacing]||'1.55');
+  reader.style.setProperty('--reader-margin',({narrow:'10px',wide:'30px'})[prefs.margins]||'16px');
+  $('rd-body').classList.toggle('align-left',prefs.align!=='justify');
+}
 function readingSettings(){
   if(!rd) return;
   const session=rd;
   const {bg}=openSheet(`
     <div class="sheet-head">Reading settings</div>
+    <div class="reader-setting" id="rd-epub-options"><label for="rd-layout">Reading layout</label>
+      <select id="rd-layout"><option value="pages">Book pages</option><option value="scroll">Vertical scroll</option></select></div>
+    <div class="reader-setting" id="rd-pdf-options"><label for="rd-pdf-mode">PDF layout</label>
+      <select id="rd-pdf-mode"><option value="book">Book pages</option><option value="original">Original PDF</option></select></div>
+    <div id="rd-turn-options"><div class="reader-setting"><label for="rd-turn">Page turn</label>
+      <select id="rd-turn"><option value="turn">Book turn</option><option value="slide">Slide</option><option value="none">Instant</option></select></div>
+      <p class="sheet-note" id="rd-turn-hint"></p></div>
     <div class="reader-setting"><b id="rd-scale"></b><span>
-      <button class="rdkeep" id="rd-smaller">−</button><button class="rdkeep" id="rd-bigger">＋</button>
-    </span></div>
-    <div class="reader-setting"><label for="rd-align">Alignment</label>
-      <select id="rd-align"><option value="justify">Justified</option><option value="left">Align left</option></select>
-    </div>
+      <button class="rdkeep" id="rd-smaller">−</button><button class="rdkeep" id="rd-bigger">＋</button></span></div>
+    <details id="rd-typography"><summary>Text spacing and alignment</summary>
+      <div class="reader-setting"><label for="rd-spacing">Line spacing</label>
+        <select id="rd-spacing"><option value="compact">Compact</option><option value="standard">Standard</option><option value="relaxed">Relaxed</option></select></div>
+      <div class="reader-setting"><label for="rd-margins">Side margins</label>
+        <select id="rd-margins"><option value="narrow">Narrow</option><option value="standard">Standard</option><option value="wide">Wide</option></select></div>
+      <div class="reader-setting"><label for="rd-align">Alignment</label>
+        <select id="rd-align"><option value="left">Start of line</option><option value="justify">Justified</option></select></div>
+    </details>
     <div class="reader-setting"><b>Appearance</b><button class="rdkeep" id="rd-theme"></button></div>
-    <div id="rd-pdf-options" hidden>
-      <div class="reader-setting"><label for="rd-pdf-mode">PDF layout</label>
-        <select id="rd-pdf-mode"><option value="book">Book pages</option><option value="original">Original PDF</option></select>
-      </div>
-      <div class="reader-setting"><label for="rd-turn">Page turn</label>
-        <select id="rd-turn"><option value="slide">Slide</option><option value="turn">Book turn</option><option value="none">Instant</option></select>
-      </div>
-      <p class="sheet-note" id="rd-turn-hint"></p>
-      <button class="btn ghost" id="rd-focus">Hide controls and read</button>
-    </div>
-    <button class="btn ghost" id="rd-settings-done">Done</button>`,"Reading settings");
+    <button class="btn ghost" id="rd-focus">Hide controls and read</button>
+    <button class="btn" id="rd-settings-done">Done</button>`,"Reading settings");
   const paint=()=>{
-    const zoom=session.pdf&&!session.sheets;
-    $("rd-scale").textContent=zoom?"Zoom · "+Math.round(session.zoom*100)+"%":"Text size · "+(rdPrefs().size||18);
+    if(!bg.isConnected || rd!==session) return;
+    const prefs=rdPrefs(), zoom=!!session.pdf&&!session.sheets;
+    $("rd-scale").textContent=zoom?"Zoom · "+Math.round(session.zoom*100)+"%":"Text size · "+(prefs.size||18);
     $("rd-smaller").ariaLabel=zoom?"Zoom out":"Smaller type";$("rd-bigger").ariaLabel=zoom?"Zoom in":"Larger type";
-    $("rd-align").value=rdPrefs().align||"justify";$("rd-align").parentElement.hidden=!!session.pdf;
+    $("rd-smaller").disabled=zoom?session.zoom<=1:(prefs.size||18)<=14;
+    $("rd-bigger").disabled=zoom?session.zoom>=3:(prefs.size||18)>=28;
+    $("rd-typography").hidden=zoom;
+    $("rd-align").value=prefs.align||"left";$("rd-spacing").value=prefs.spacing||"standard";$("rd-margins").value=prefs.margins||"standard";
+    $("rd-epub-options").hidden=!!session.pdf;$("rd-layout").value=session.paged?"pages":"scroll";
     $("rd-pdf-options").hidden=!session.pdf;$("rd-pdf-mode").value=session.textMode?"book":"original";
-    $("rd-turn").value=rdPrefs().pdfTurn||"slide";
+    $("rd-turn-options").hidden=!(session.pdf||session.paged);
+    $("rd-turn").value=prefs.pdfTurn||"slide";
     $("rd-turn-hint").textContent=paperEnabled()
-      ?"Pull either edge inward and hold to curl the paper. Release past the middle to turn, or ease it back to keep reading."
-      :"Swipe sideways or tap an edge to turn. Tap the middle to show or hide controls.";
+      ?"Pull an edge and hold. Release past the middle to turn, or ease it back to keep reading."
+      :"Swipe sideways or tap an edge to turn. Tap the middle for controls.";
     $("rd-theme").textContent=(document.documentElement.dataset.theme||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light"))==="dark"?"Use light theme":"Use dark theme";
   };
-  const scale=dir=>{
-    if(rd!==session) return;
-    if(session.pdf&&!session.sheets){session.zoom=Math.max(1,Math.min(3,session.zoom+dir*.25));rdShow(session.idx);}
-    else {rdApplySize((rdPrefs().size||18)+dir);session.sheets?.fit();}
+  const changeType=change=>{
+    if(rd!==session || session.loading) return;
+    const offset=session.pdf?0:epubOffset();
+    change();
+    if(session.sheets) session.sheets.fit();
+    else if(!session.pdf){seekEpub(offset);rdSyncMeta();}
     paint();
+  };
+  const scale=async dir=>{
+    if(rd!==session || session.loading) return;
+    if(session.pdf&&!session.sheets){
+      session.zoom=Math.max(1,Math.min(3,session.zoom+dir*.25));
+      await rdShow(session.idx,{top:$('rd-scroll').scrollTop});paint();
+    }else changeType(()=>rdApplySize((rdPrefs().size||18)+dir));
   };
   $("rd-smaller").onclick=()=>scale(-1);$("rd-bigger").onclick=()=>scale(1);
   $("rd-theme").onclick=()=>{flipTheme();paint();};
-  $("rd-align").onchange=ev=>{const p=rdPrefs();p.align=ev.target.value;rdSavePrefs(p);$("rd-body").classList.toggle("align-left",p.align==="left");};
+  for(const key of ['align','spacing','margins']){
+    $('rd-'+key).onchange=e=>changeType(()=>{
+      const prefs=rdPrefs();prefs[key]=e.target.value;rdSavePrefs(prefs);applyReaderType(prefs);
+    });
+  }
+  $("rd-layout").onchange=async e=>{
+    if(rd!==session || session.loading) return;
+    const offset=epubOffset(), prefs=rdPrefs();
+    session.paged=e.target.value==="pages";prefs.epubLayout=e.target.value;rdSavePrefs(prefs);
+    await rdShow(session.idx,{offset});paint();
+  };
   $("rd-pdf-mode").onchange=async e=>{
-    if(rd!==session) return;
-    session.textMode=e.target.value==="book";
-    await rdShowPdf(session.idx);
-    if(rd===session && bg.isConnected) paint();
+    if(rd!==session || session.loading) return;
+    session.textMode=e.target.value==="book";await rdShow(session.idx);paint();
   };
   $("rd-turn").onchange=e=>{const p=rdPrefs();p.pdfTurn=e.target.value;rdSavePrefs(p);paint();};
-  $("rd-focus").onclick=()=>{pdfFocus(true);dismissSheet(bg);};
+  $("rd-focus").onclick=()=>{readerFocus(true);dismissSheet(bg);};
   $("rd-settings-done").onclick=()=>dismissSheet(bg);paint();
 }
 function rdApplySize(px) {
@@ -5012,6 +5095,16 @@ async function rdAttachBuffer(id, buf) {
 }
 
 /* ---- Table of contents ---- */
+function addScreenTurns(bg,close,session) {
+  if(!(session.pdf||session.paged)) return;
+  const turns=document.createElement('div');turns.className='action-pair';
+  for(const dir of [-1,1]){
+    const button=document.createElement('button');button.className='btn ghost';
+    button.textContent=dir<0?'Previous screen':'Next screen';button.disabled=!turnDestination(dir);
+    button.onclick=()=>{close();if(rd===session)turnReader(dir);};turns.append(button);
+  }
+  bg.querySelector('.sheet-head').after(turns);
+}
 async function rdToc() {
   if (!rd) return;
   const tocSession=rd;
@@ -5023,13 +5116,7 @@ async function rdToc() {
       + '<button class="btn" type="submit">Go to page</button></form>','Go to PDF page');
     addBookSearch(bg,session,close);
     addPdfOutline(bg,session,close);
-    const turns=document.createElement('div');turns.className='action-pair';
-    for(const dir of [-1,1]){
-      const button=document.createElement('button');button.className='btn ghost';
-      button.textContent=dir<0?'Previous screen':'Next screen';
-      button.onclick=()=>{close();if(rd===session)turnPdf(dir);};turns.append(button);
-    }
-    bg.querySelector('.sheet-head').after(turns);
+    addScreenTurns(bg,close,session);
     bg.querySelector('#pdf-jump').onsubmit=(event)=>{
       event.preventDefault();
       const page=bg.querySelector('#pdf-page').valueAsNumber;
@@ -5073,6 +5160,7 @@ async function rdToc() {
     + items.map((it, i) => `<button class="pick toc" data-at="${it.at}" data-hash="${esc(it.hash)}"><span class="pt">${esc(it.label)}</span></button>`).join('')
     + '</div>', 'Contents');
   addBookSearch(bg,rd,close);
+  addScreenTurns(bg,close,rd);
   bg.querySelectorAll('.toc').forEach((bt) => {
     if(+bt.dataset.at===rd.idx){bt.classList.add('chapter-current');bt.setAttribute('aria-current','location');}
     bt.onclick = () => { close(); rdShow(+bt.dataset.at, bt.dataset.hash); };
@@ -5080,23 +5168,23 @@ async function rdToc() {
 }
 
 /* ---- Wiring ---- */
-function wirePdfTurns() {
+function wireReaderTurns() {
   const scroll=$('rd-scroll');
   let press=null, resized;
-  $('rd-controls').onclick=()=>{pdfFocus(false);$('rd-settings').focus({preventScroll:true});};
+  $('rd-controls').onclick=()=>{readerFocus(false);$('rd-settings').focus({preventScroll:true});};
   function abandonPress() {
     const id=press?.id;press=null;
     if(id!=null && scroll.hasPointerCapture(id)) scroll.releasePointerCapture(id);
     discardPaper();
   }
   scroll.addEventListener('pointerdown',e=>{
-    if(!rd?.pdf || !e.isPrimary || e.button!==0 || paperTurn) return;
+    if(!rd || !e.isPrimary || e.button!==0 || paperTurn || e.target.closest('a,button,input,textarea,select')) return;
     const rect=scroll.getBoundingClientRect(), x=e.clientX-rect.left;
     press={id:e.pointerId,x:e.clientX,y:e.clientY,time:performance.now(),selected:!!rdSelection()};
     const zone=Math.min(54,rect.width*.14);
     const dir=x<zone?-1:x>rect.width-zone?1:0;
-    if(!dir || !paperEnabled() || press.selected || scroll.classList.contains('pdf-pan')) return;
-    const target=pdfTurnDestination(dir);
+    if(!(rd.pdf||rd.paged) || !dir || !paperEnabled() || press.selected || scroll.classList.contains('pdf-pan')) return;
+    const target=turnDestination(dir);
     if(!target) return;
     const y=e.clientY-rect.top;
     const turn=beginPaper(dir,y,target);
@@ -5132,23 +5220,27 @@ function wirePdfTurns() {
       releasePaper(start.turn,tap||across);
       return;
     }
-    if(!rd?.pdf || start.selected || rdSelection()) return;
+    if(!rd || start.selected || rdSelection()) return;
+    if(!rd.pdf && !rd.paged){
+      if(Math.hypot(e.clientX-start.x,e.clientY-start.y)<9 && performance.now()-start.time<450) readerFocus(!$('reader').classList.contains('pdf-focus'));
+      return;
+    }
     const dx=e.clientX-start.x,dy=e.clientY-start.y;
     if(Math.abs(dx)>40 && Math.abs(dx)>Math.abs(dy)*1.5 && !scroll.classList.contains('pdf-pan')){
-      turnPdf(dx<0?1:-1);return;
+      turnReader(dx<0?1:-1);return;
     }
     if(Math.hypot(dx,dy)>9 || performance.now()-start.time>450) return;
     const rect=scroll.getBoundingClientRect(), pos=(e.clientX-rect.left)/rect.width;
-    if(pos<.24 || pos>.76) turnPdf(pos<.24?-1:1);
-    else pdfFocus(!$('reader').classList.contains('pdf-focus'));
+    if(pos<.24 || pos>.76) turnReader(pos<.24?-1:1);
+    else readerFocus(!$('reader').classList.contains('pdf-focus'));
   });
   document.addEventListener('keydown',e=>{
-    if(!rd?.pdf || document.querySelector('.sheet-bg') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if(!rd || document.querySelector('.sheet-bg') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     if(e.key==='Escape' && paperTurn){e.preventDefault();abandonPress();return;}
-    if(['ArrowRight','ArrowLeft','PageDown','PageUp'].includes(e.key)){
-      e.preventDefault();turnPdf(e.key==='ArrowRight'||e.key==='PageDown'?1:-1);
+    if((rd.pdf||rd.paged) && ['ArrowRight','ArrowLeft','PageDown','PageUp'].includes(e.key)){
+      e.preventDefault();turnReader(e.key==='ArrowRight'||e.key==='PageDown'?1:-1);
     }else if(e.key==='Escape' && $('reader').classList.contains('pdf-focus')){
-      pdfFocus(false);$('rd-settings').focus({preventScroll:true});
+      readerFocus(false);$('rd-settings').focus({preventScroll:true});
     }
   });
   let width=0,height=0;
@@ -5160,7 +5252,7 @@ function wirePdfTurns() {
     width=next;clearTimeout(resized);
     const session=rd;
     resized=setTimeout(()=>{
-      if(rd===session && session?.pdf && !session.loading && !session.sheets) rdShowPdf(session.idx,{top:scroll.scrollTop});
+      if(rd===session && session?.pdf && !session.loading && !session.sheets) showReaderSection(session.idx,{top:scroll.scrollTop});
     },120);
   }).observe(scroll);
 }
@@ -5170,7 +5262,7 @@ function rdWire() {
   $('rd-prev').onclick=()=>{if(rd) rdShow(rd.idx-1);};
   $('rd-next').onclick=()=>{if(rd) rdShow(rd.idx+1);};
   $('rd-settings').onclick=readingSettings;
-  wirePdfTurns();
+  wireReaderTurns();
   $('fr-import').onclick=()=>$('batch-files').click();
   $('batch-files').onchange=ev=>{const files=Array.from(ev.target.files);ev.target.value='';importBooks(files);};
 
@@ -5209,7 +5301,7 @@ function rdWire() {
     rdMeaning(text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '') || text);
   };
   $('rd-task').onclick = () => {
-    if(rd&&!rd.restoring) newTask(rd.id,rdSelection(),rdPage(),rd.pdf?'pdf':undefined,readerPassage());
+    if(rd&&!rd.restoring&&!rd.loading&&!rd.sectionFailed) newTask(rd.id,rdSelection(),rdPage(),rd.pdf?'pdf':undefined,readerPassage());
   };
   $('rd-note').onclick = () => rdNoteSheet('');
 }
@@ -5218,6 +5310,7 @@ function rdWire() {
    moment it actually occurs. The page is filled in and editable: the mapping is good to a page
    or so, and the reader with the paperback open knows better than we do. */
 function rdNoteSheet(seed,passage=readerPassage()) {
+  if(!rd || rd.restoring || rd.loading || rd.sectionFailed) return;
   const page = rdPage();
   const { bg, close } = openSheet(
     '<div class="sheet-head">Keep a thought</div>'

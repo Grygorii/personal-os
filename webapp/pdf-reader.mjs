@@ -1,3 +1,4 @@
+import {indexReaderContent, makeReadingSheets} from '/reader-layout.mjs?v=1';
 import { getDocument, GlobalWorkerOptions, OPS } from '/pdfjs/pdf.mjs';
 
 GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.mjs';
@@ -73,8 +74,6 @@ export async function pdfParagraphs(page) {
 export function makePdfSheets(frame, paragraphs, changed) {
   const lines = document.createElement('div');
   lines.className = 'pdf-lines';
-  const ranges = [];
-  let length = 0;
   for (const paragraph of paragraphs) {
     const span = document.createElement('span');
     span.dir = 'auto';
@@ -82,49 +81,9 @@ export function makePdfSheets(frame, paragraphs, changed) {
     const node = document.createTextNode(paragraph.text);
     span.append(node);
     lines.append(span);
-    ranges.push({ node, start: length });
-    length += paragraph.text.length;
   }
   frame.replaceChildren(lines);
-  const position = { screen: 0, count: 1, offset: 0 };
-  const range = document.createRange();
-  let width = 1;
-  function columnAt(offset) {
-    const at = Math.max(0, Math.min(length - 1, offset));
-    const part = ranges.findLast(part => part.start <= at);
-    range.setStart(part.node, at - part.start);
-    range.setEnd(part.node, at - part.start + 1);
-    const rect = range.getClientRects()[0];
-    return rect ? Math.max(0, Math.min(position.count - 1,
-      Math.floor((rect.left - lines.getBoundingClientRect().left + .5) / width))) : 0;
-  }
-  function show(screen, offset) {
-    position.screen = Math.max(0, Math.min(position.count - 1, screen));
-    if (offset == null && position.screen) {
-      let lo = 0, hi = length - 1;
-      while (lo < hi) {
-        const mid = Math.floor((lo + hi) / 2);
-        if (columnAt(mid) < position.screen) lo = mid + 1;
-        else hi = mid;
-      }
-      offset = lo;
-    }
-    position.offset = offset || 0;
-    frame.scrollLeft = position.screen * width;
-    changed();
-  }
-  function seek(offset) { show(columnAt(offset), offset); }
-  function fit() {
-    if (!frame.isConnected || !frame.clientWidth || !frame.clientHeight) return;
-    width = frame.clientWidth;
-    lines.style.width = width + 'px';
-    position.count = Math.max(1, Math.ceil((lines.scrollWidth - 1) / width));
-    seek(position.offset);
-  }
-  const observer = new ResizeObserver(fit);
-  observer.observe(frame);
-  fit();
-  return { position, show, seek, fit, destroy: () => observer.disconnect() };
+  return makeReadingSheets(frame, lines, indexReaderContent(lines), changed);
 }
 
 async function inkBounds(page) {

@@ -7,7 +7,7 @@ async function fileFingerprint(bytes) {
 const passageBlocks = 'p,h1,h2,h3,h4,h5,h6,li,blockquote,pre,td,figcaption,.pdf-lines';
 
 function readerPassage() {
-  if (!rd || rd.restoring || !rd.fileKey) return null;
+  if (!rd || rd.restoring || rd.loading || rd.sectionFailed || !rd.fileKey) return null;
   const point = { file: rd.fileKey, format: rd.pdf ? 'pdf' : 'epub', section: rd.idx };
   const root = $('rd-body');
   const blocks = [...root.querySelectorAll(passageBlocks)];
@@ -26,6 +26,9 @@ function readerPassage() {
     point.block = 0;
     point.offset = rd.sheets.position.offset;
     return point;
+  } else if (rd.sheets && rd.contentIndex) {
+    const mark = rd.contentIndex.blockAt(rd.sheets.position.offset, passageBlocks);
+    if (mark) { index = blocks.indexOf(mark.block); point.offset = mark.offset; }
   } else {
     const top = $('rd-scroll').getBoundingClientRect().top;
     index = blocks.findIndex(block => block.getBoundingClientRect().bottom > top + 8);
@@ -37,8 +40,8 @@ function readerPassage() {
 function highlightBlock(index, offset, length) {
   const block = $('rd-body').querySelectorAll(passageBlocks)[index];
   if (!block) return;
-  const sheets = rd?.pdf && rd.sheets;
-  if (sheets) sheets.seek(offset || 0);
+  const sheets = rd?.sheets;
+  if (sheets) sheets.seek(rd.pdf ? offset || 0 : rd.contentIndex.offsetIn(block, offset || 0));
   else block.scrollIntoView({block:'center'});
   block.classList.add('source-mark');
   if (Number.isInteger(offset) && length > 0) {
@@ -86,11 +89,8 @@ async function openPassage(book, item) {
   if (item.pageSource === 'pdf' && rd.pdf) { await rdShow(item.page-1); return; }
   if (!rd.pdf && item.pageSource !== 'pdf') {
     const pos = rdLocate(item.page);
-    await rdShow(pos.idx);
-    if (rd === session) {
-      const sc=$('rd-scroll'); sc.scrollTop=pos.frac*Math.max(0,sc.scrollHeight-sc.clientHeight);
-      toast('Approximate print page');
-    }
+    await rdShow(pos.idx,{fraction:pos.frac});
+    if (rd === session) toast('Approximate print page');
     return;
   }
   toast('This note uses a different page numbering system.');

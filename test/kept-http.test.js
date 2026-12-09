@@ -43,7 +43,7 @@ test('offline shell is anonymous even when requested with cookies and the worker
   assert.ok(Object.keys(fonts).some(k=>k.endsWith('.bcmap')));
   assert.ok(Object.keys(fonts).some(k=>k.endsWith('.ttf')));
   const worker=await (await fetch(base+'/sw.js')).text();
-  for (const script of ['/reader-passages.js','/pdf-reader.mjs','/paper-fold.js']) {
+  for (const script of ['/reader-passages.js','/pdf-reader.mjs','/paper-fold.js','/reader-layout.mjs']) {
     const start=html.indexOf(script);
     assert.ok(start>=0);
     const url=html.slice(start).split(/['"]/)[0];
