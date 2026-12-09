@@ -174,7 +174,8 @@ ok(app.body.includes('function freeSpent'), 'and running out is handled as an of
     ok(r.status === 401 || r.status === 405, `${p} still requires an account`, `got ${r.status}`);
   }
   ok(/free tries/i.test(privacy.body), '/privacy declares the free-tries cookie');
-  ok(/Four cookies/i.test(privacy.body), 'and counts the cookies correctly');
+  ok(/Five cookies/i.test(privacy.body) && /if you enable notifications/i.test(privacy.body),
+    '/privacy declares the notification device cookie');
 }
 
 // Wave 3: the empty shelf, where "added a book" has always died. The find-a-book lookup — the

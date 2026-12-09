@@ -53,8 +53,8 @@ function validEndpoint(endpoint) {
 
 export async function subscribe(userId, sub) {
   const { endpoint, keys } = sub || {};
-  if (!validEndpoint(endpoint) || !/^[\w-]{87}$/.test(keys?.p256dh) ||
-      !/^[\w-]{22}$/.test(keys?.auth)) return 'invalid_device';
+  if (!validEndpoint(endpoint) || typeof keys?.p256dh !== 'string' || typeof keys?.auth !== 'string' ||
+      !/^[\w-]{87}$/.test(keys.p256dh) || !/^[\w-]{22}$/.test(keys.auth)) return 'invalid_device';
   try {
     // An endpoint already assigned to another account cannot be moved by an upsert.
     await rawCol('push_subs').updateOne(
