@@ -199,6 +199,7 @@ export function visibleLogTypes(user) {
 }
 
 export function can(user, capability) {
+  if (capability === 'mentor') return user?.role === 'owner' && isAllowed(user);
   // Books is the product itself: anyone allowed in has it, and it is never sold separately.
   if (capability === 'books') return !!user && isAllowed(user);
   if (!user || !MODULES.includes(capability)) return false;

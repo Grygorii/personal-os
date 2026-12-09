@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import http from 'http';
 import { verifyInitData } from './miniapp.js';
 import crypto from 'crypto';
@@ -1731,6 +1732,18 @@ function setSecurityHeaders(res, { denyFraming = false } = {}) {
 // without anybody being asked to do anything.
 let BUILD = 'dev';
 
+function pushDeviceCookie(id = '', age = 0) {
+  return `kept_push_device=${id}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${age}`;
+}
+
+async function clearPreviousPushDevice(req, nextUserId) {
+  const cookies = parseCookies(req.headers.cookie);
+  const previous = readSession(cookies.kept_session);
+  if (!previous || previous === String(nextUserId) || !cookies.kept_push_device) return [];
+  await push.removeDeviceById(previous, cookies.kept_push_device);
+  return [pushDeviceCookie()];
+}
+
 export function startServer(port = process.env.PORT || 8080, build = 'dev') {
   BUILD = build;
   const server = http.createServer(async (req, res) => {
@@ -1823,7 +1836,7 @@ export function startServer(port = process.env.PORT || 8080, build = 'dev') {
         return;
       }
       countStep('signed_in', req);
-      res.writeHead(302, { Location: '/app', 'Set-Cookie': sessionCookie(createSession(acct._id)) });
+      res.writeHead(302, { Location: '/app', 'Set-Cookie': [sessionCookie(createSession(acct._id)), ...await clearPreviousPushDevice(req, acct._id)] });
       res.end();
       return;
     }
@@ -1855,7 +1868,7 @@ export function startServer(port = process.env.PORT || 8080, build = 'dev') {
       countStep('signed_in', req);
       res.writeHead(200, {
         'Content-Type': 'application/json',
-        'Set-Cookie': [sessionCookie(createSession(acct._id)), clearedRefCookie],
+        'Set-Cookie': [sessionCookie(createSession(acct._id)), clearedRefCookie, ...await clearPreviousPushDevice(req, acct._id)],
       });
       res.end(JSON.stringify({ ok: true }));
       return;
@@ -1901,7 +1914,7 @@ export function startServer(port = process.env.PORT || 8080, build = 'dev') {
       countStep('signed_in', req);
       res.writeHead(302, {
         Location: '/app',
-        'Set-Cookie': [sessionCookie(createSession(acct._id)), clearedRefCookie],
+        'Set-Cookie': [sessionCookie(createSession(acct._id)), clearedRefCookie, ...await clearPreviousPushDevice(req, acct._id)],
       });
       res.end();
       return;
@@ -2061,30 +2074,66 @@ export function startServer(port = process.env.PORT || 8080, build = 'dev') {
         res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
         res.end(JSON.stringify(o));
       };
-      // The switches are built from push.KINDS, so a switch cannot exist for something that
-      // never sends and nothing can send without a switch to stop it.
-      if (req.method === 'GET') {
-        return json({
-          key: await push.publicKey(),
-          kinds: push.KINDS.map((k) => ({ id: k.id, label: k.label, note: k.note, on: push.wants(acct, k.id) })),
-        });
+      if (req.headers['x-kept-user'] && req.headers['x-kept-user'] !== String(acct._id)) {
+        return json({ error: 'account_changed' }, 409);
       }
-      const body = await readJson(req, 20000);
-      // A device address, offered whenever the browser has one to give.
-      if (body?.sub) await push.subscribe(acct._id, body.sub);
-      const kind = String(body?.kind || '');
-      if (!push.KINDS.some((k) => k.id === kind)) return json({ error: 'unknown_kind' }, 400);
-      const on = body?.on === true;
-      await rawCol('users').updateOne({ _id: acct._id }, { $set: { [`notify.${kind}`]: on } });
-      const fresh = await rawCol('users').findOne({ _id: acct._id });
-      // Nothing left switched on means nothing should be held: forget the devices entirely
-      // rather than keep an address for messages that will never be sent.
-      if (!push.KINDS.some((k) => push.wants(fresh, k.id))) await push.unsubscribeAll(acct._id);
-      else if (on) push.sendTest(acct).catch(() => {});   // turning one ON shows it working
-      return json({
-        ok: true,
-        kinds: push.KINDS.map((k) => ({ id: k.id, label: k.label, note: k.note, on: push.wants(fresh, k.id) })),
-      });
+      const kinds = push.KINDS.filter((k) => k.id !== 'mentor' || users.can(acct, 'mentor'));
+      const preferences = (account) => kinds.map((k) => ({ ...k, on: push.wants(account, k.id) }));
+      if (req.method === 'GET') return json({ key: push.publicKey(), kinds: preferences(acct) });
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      if (req.headers['x-kept-user'] !== String(acct._id)) return json({ error: 'account_changed' }, 409);
+      try {
+        const body = await readJson(req, 20000);
+        const endpoint = body?.endpoint;
+        switch (body?.action) {
+          case 'status': {
+            const registered = await push.hasDevice(acct._id, endpoint);
+            if (registered) res.setHeader('Set-Cookie', pushDeviceCookie(push.deviceId(endpoint), 2592000));
+            return json({ registered });
+          }
+          case 'register': {
+            if (!push.publicKey()) return json({ error: 'push_unavailable' }, 503);
+            const error = await push.subscribe(acct._id, body.sub);
+            if (error) return json({ error }, error === 'device_in_use' ? 409 : 400);
+            res.setHeader('Set-Cookie', pushDeviceCookie(push.deviceId(body.sub.endpoint), 2592000));
+            return json({ registered: true });
+          }
+          case 'remove':
+            await push.removeDevice(acct._id, endpoint);
+            res.setHeader('Set-Cookie', pushDeviceCookie());
+            return json({ registered: false });
+          case 'test': {
+            if (!push.publicKey()) return json({ error: 'push_unavailable' }, 503);
+            if (!await push.hasDevice(acct._id, endpoint)) return json({ error: 'device_missing' }, 409);
+            if (!users.rateLimit(`push-test:${acct._id}`, 4)) return json({ error: 'slow_down' }, 429);
+            // Give the phone owner time to close readKept. The server sends even if the
+            // page is closed while waiting for the response.
+            await delay(8000);
+            const current = await rawCol('users').findOne({ _id: acct._id });
+            if (!users.isAllowed(current)) return json({ error: 'sign_in' }, 401);
+            const accepted = await push.sendTest(current, endpoint);
+            return json({ accepted: accepted === 1 }, accepted === 1 ? 200 : 502);
+          }
+          case 'preference':
+          case undefined: {
+            const kind = body?.kind;
+            if (!kinds.some((k) => k.id === kind)) return json({ error: 'unknown_kind' }, 400);
+            if (typeof body.on !== 'boolean') return json({ error: 'invalid_preference' }, 400);
+            if (body.sub && body.on) {
+              const error = await push.subscribe(acct._id, body.sub);
+              if (error) return json({ error }, error === 'device_in_use' ? 409 : 400);
+            }
+            await rawCol('users').updateOne({ _id: acct._id }, { $set: { [`notify.${kind}`]: body.on } });
+            const fresh = await rawCol('users').findOne({ _id: acct._id });
+            return json({ kinds: preferences(fresh) });
+          }
+          default:
+            return json({ error: 'unknown_action' }, 400);
+        }
+      } catch (err) {
+        console.warn('[push] settings request failed:', err.name);
+        return json({ error: 'push_failed' }, 500);
+      }
     }
 
     /* One beat of the funnel. Outside the authenticated block on purpose: the people we most
@@ -2198,7 +2247,7 @@ export function startServer(port = process.env.PORT || 8080, build = 'dev') {
       return;
     }
     if (path === '/auth/logout') {
-      res.writeHead(302, { Location: '/', 'Set-Cookie': clearedCookie });
+      res.writeHead(302, { Location: '/', 'Set-Cookie': [clearedCookie, ...await clearPreviousPushDevice(req)] });
       res.end();
       return;
     }
@@ -2287,6 +2336,7 @@ export function startServer(port = process.env.PORT || 8080, build = 'dev') {
               guest: !signedIn,
               id: signedIn ? String(acct._id) : null,
               owner: acct?.role === 'owner',
+              mentor: signedIn && users.can(acct, 'mentor'),
               // What this person may open, asked as capabilities rather than as a role. The
               // menu is built from this list, so a reader is never sent the existence of a
               // page they cannot open — it is absent from the payload, not hidden in the
@@ -2539,6 +2589,11 @@ export function startServer(port = process.env.PORT || 8080, build = 'dev') {
         res.end(JSON.stringify({ error: 'account_changed' }));
         return;
       }
+      if (path === '/api/chat' && !users.can(acct, 'mentor')) {
+        res.writeHead(403, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ error: 'mentor_unavailable' }));
+        return;
+      }
       // A burst ceiling on the whole API. The Telegram side has had one since the doors
       // opened; the web side — now the only front door — had none, so a loop in a tab
       // could hammer Mongo and the model as fast as the network allowed.
@@ -2776,7 +2831,15 @@ self.addEventListener('notificationclick',e=>{
   const url=(e.notification.data&&e.notification.data.url)||'/app';
   // Focus the app if it is already open rather than piling up another window.
   e.waitUntil(clients.matchAll({type:'window',includeUncontrolled:true}).then(list=>{
-    for(const c of list){ if(c.url.indexOf(url)>-1&&'focus' in c) return c.focus(); }
+    const target=new URL(url,self.location.origin);
+    if(target.origin!==self.location.origin) return;
+    for(const c of list){ if(c.url===target.href&&'focus' in c) return c.focus(); }
+    for(const c of list){
+      const current=new URL(c.url);
+      if(current.origin===target.origin&&current.pathname===target.pathname&&'navigate' in c){
+        return c.navigate(target.href).then(next=>next?next.focus():clients.openWindow(target.href));
+      }
+    }
     return clients.openWindow(url);
   }));
 });`);

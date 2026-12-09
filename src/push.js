@@ -1,20 +1,11 @@
-// One good notification a day: a thought you kept, handed back.
-//
-// Why this and not a streak, a badge or a nag. The number that decides whether Kept is worth
-// anything is whether people come back — and the honest way to earn a return is to give
-// something on the way in, not to ask for something. A line you wrote yourself, months ago,
-// out of a book you chose, is the only push notification this product has any right to send.
-//
-// One a day. Never two. If there is nothing kept yet, nothing is sent — an empty product has
-// nothing to say and should say nothing.
-
 import webpush from 'web-push';
 import crypto from 'crypto';
-import { rawCol, col } from './db.js';
+import { rawCol } from './db.js';
+import { can } from './users.js';
 import { config } from './config.js';
 import { runAs } from './ctx.js';
 
-let ready = false;
+let activeKey = null;
 
 /**
  * VAPID is a keypair that proves to a push service the messages really came from this server.
@@ -27,69 +18,93 @@ export async function initPush() {
   let pub = config.vapidPublic;
   let priv = config.vapidPrivate;
   if (!pub || !priv) {
-    const saved = await rawCol('meta').findOne({ _id: 'vapid' });
-    if (saved?.publicKey && saved?.privateKey) {
-      pub = saved.publicKey;
-      priv = saved.privateKey;
-    } else {
-      const keys = webpush.generateVAPIDKeys();
-      await rawCol('meta').updateOne(
-        { _id: 'vapid' },
-        { $set: { publicKey: keys.publicKey, privateKey: keys.privateKey, madeAt: new Date() } },
-        { upsert: true }
-      );
-      pub = keys.publicKey;
-      priv = keys.privateKey;
-      console.log('[push] generated a VAPID keypair and stored it. To hold it in the');
-      console.log('[push] environment instead, set VAPID_PUBLIC / VAPID_PRIVATE in Railway:');
-      console.log(`[push] VAPID_PUBLIC=${keys.publicKey}`);
-    }
+    const keys = webpush.generateVAPIDKeys();
+    const saved = await rawCol('meta').findOneAndUpdate(
+      { _id: 'vapid' },
+      { $setOnInsert: { publicKey: keys.publicKey, privateKey: keys.privateKey, madeAt: new Date() } },
+      { upsert: true, returnDocument: 'after' }
+    );
+    pub = saved.publicKey;
+    priv = saved.privateKey;
   }
   // mailto is required by the spec so a push service has somebody to contact about abuse.
   webpush.setVapidDetails(`mailto:${config.ownerEmail || 'hello@readkept.com'}`, pub, priv);
-  ready = true;
+  activeKey = pub;
   return pub;
 }
 
-export async function publicKey() {
-  if (config.vapidPublic) return config.vapidPublic;
-  const saved = await rawCol('meta').findOne({ _id: 'vapid' });
-  return saved?.publicKey || null;
+export const publicKey = () => activeKey;
+
+export function deviceId(endpoint) {
+  return crypto.createHash('sha256').update(endpoint).digest('hex');
 }
 
-/** One row per DEVICE — a person's phone and their laptop are two subscriptions, not one. */
+function validEndpoint(endpoint) {
+  if (typeof endpoint !== 'string' || endpoint.length > 4096) return false;
+  try {
+    const url = new URL(endpoint);
+    return url.protocol === 'https:' && !url.port && !url.username && !url.password &&
+      ['fcm.googleapis.com', 'push.services.mozilla.com', 'push.apple.com', 'notify.windows.com']
+        .some((host) => url.hostname === host || url.hostname.endsWith('.' + host));
+  } catch {
+    return false;
+  }
+}
+
 export async function subscribe(userId, sub) {
-  const endpoint = String(sub?.endpoint || '');
-  if (!endpoint.startsWith('https://') || !sub?.keys?.p256dh || !sub?.keys?.auth) return false;
-  await rawCol('push_subs').updateOne(
-    { _id: crypto.createHash('sha256').update(endpoint).digest('hex') },
-    { $set: { userId, endpoint, keys: sub.keys, updated: new Date() }, $setOnInsert: { createdAt: new Date() } },
-    { upsert: true }
-  );
-  return true;
+  const { endpoint, keys } = sub || {};
+  if (!validEndpoint(endpoint) || !/^[\w-]{87}$/.test(keys?.p256dh) ||
+      !/^[\w-]{22}$/.test(keys?.auth)) return 'invalid_device';
+  try {
+    // An endpoint already assigned to another account cannot be moved by an upsert.
+    await rawCol('push_subs').updateOne(
+      { _id: deviceId(endpoint), userId },
+      { $set: { endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth }, updated: new Date() },
+        $setOnInsert: { createdAt: new Date() } },
+      { upsert: true }
+    );
+    return null;
+  } catch (err) {
+    if (err.code === 11000) return 'device_in_use';
+    throw err;
+  }
 }
 
-export async function unsubscribeAll(userId) {
-  await rawCol('push_subs').deleteMany({ userId });
+function deviceFilter(userId, endpoint) {
+  return { _id: deviceId(endpoint), userId };
 }
 
-/**
- * Send to every device a person has. A subscription that the push service says is dead gets
- * deleted rather than retried forever — 404 and 410 mean the browser is gone for good.
- */
-async function sendTo(userId, payload) {
-  if (!ready) return 0;
-  const subs = await rawCol('push_subs').find({ userId }).toArray();
+export async function hasDevice(userId, endpoint) {
+  return validEndpoint(endpoint) && !!await rawCol('push_subs').findOne(deviceFilter(userId, endpoint));
+}
+
+export async function removeDevice(userId, endpoint) {
+  if (validEndpoint(endpoint)) await removeDeviceById(userId, deviceId(endpoint));
+}
+
+export async function removeDeviceById(userId, id) {
+  if (/^[a-f0-9]{64}$/.test(id || '')) await rawCol('push_subs').deleteOne({ _id: id, userId });
+}
+
+async function sendTo(userId, payload, endpoint) {
+  if (!activeKey || (endpoint !== undefined && !validEndpoint(endpoint))) return 0;
+  const filter = endpoint === undefined ? { userId } : deviceFilter(userId, endpoint);
+  const subs = await rawCol('push_subs').find(filter).toArray();
   let sent = 0;
   for (const s of subs) {
+    if (!validEndpoint(s.endpoint)) continue;
     try {
-      await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, JSON.stringify(payload));
+      await webpush.sendNotification(
+        { endpoint: s.endpoint, keys: s.keys },
+        JSON.stringify(payload),
+        { TTL: 300, timeout: 8000 }
+      );
       sent++;
     } catch (err) {
       if (err?.statusCode === 404 || err?.statusCode === 410) {
-        await rawCol('push_subs').deleteOne({ _id: s._id });
+        await rawCol('push_subs').deleteOne({ _id: s._id, userId, updated: s.updated });
       } else {
-        console.warn('[push] send failed:', err?.statusCode || err?.message);
+        console.warn('[push] send failed:', err?.statusCode || err?.code || err?.name);
       }
     }
   }
@@ -119,6 +134,7 @@ const trim = (s, n) => (s.length > n ? `${s.slice(0, n).replace(/\s+\S*$/, '')}�
  * notification can never arrive with no switch to stop it.
  */
 export const KINDS = [
+  { id: 'mentor', label: 'Mentor check-ins', note: 'Read your scheduled check-ins in readKept.' },
   { id: 'daily', label: 'A thought a day',
     note: 'One line you kept, handed back each morning.', when: '0 9 * * *' },
   { id: 'quiz', label: 'Which book was this?',
@@ -128,7 +144,21 @@ export const KINDS = [
 ];
 
 /** Default ON. Off only when they have actually said so. */
-export const wants = (user, kind) => user?.notify?.[kind] !== false;
+export const wants = (user, kind) => kind === 'mentor'
+  ? can(user, 'mentor') && user.notify?.mentor === true
+  : user?.notify?.[kind] !== false;
+
+export async function mentorCheckIn(user) {
+  if (!can(user, 'mentor') || !activeKey) return;
+  const fresh = await rawCol('users').findOne({ _id: user._id });
+  if (!wants(fresh, 'mentor')) return;
+  await sendTo(user._id, {
+    title: 'readKept Mentor',
+    body: 'A new check-in is ready.',
+    url: '/app#mentor',
+    tag: 'mentor-check-in',
+  });
+}
 
 /**
  * The daily round. Runs per person in their own timezone via the agent runner, so nobody is
@@ -149,12 +179,14 @@ export async function dailyThought(user) {
   });
 }
 
-/** Fired by the toggle, so somebody can see it work the moment they turn it on. */
-export async function sendTest(user) {
-  const t = await runAs(user, () => pickThought(user._id));
-  return sendTo(user._id, t
-    ? { title: t.title ? `From ${trim(t.title, 40)}` : 'Something you kept', body: trim(t.text, 160), url: '/app', tag: 'daily-thought' }
-    : { title: 'Kept', body: 'This is what a daily thought will look like. Keep one and it will be yours.', url: '/app', tag: 'daily-thought' });
+// A test targets the device that asked for it and contains no reading or Mentor data.
+export async function sendTest(user, endpoint) {
+  return sendTo(user._id, {
+    title: 'readKept test notification',
+    body: 'Notifications are working on this device.',
+    url: can(user, 'mentor') ? '/app#mentor' : '/app',
+    tag: 'readkept-test',
+  }, endpoint);
 }
 
 /** Their own words, and the book withheld. A game rather than a nag. */

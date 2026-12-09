@@ -474,6 +474,8 @@
   .tb{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
     background:transparent;border:0;border-radius:13px;padding:7px 4px 5px;min-height:50px;
     color:var(--faint);font-family:var(--sans);font-size:.7rem;font-weight:600;letter-spacing:.02em;cursor:pointer}
+  .tb[hidden]{display:none}
+  #nf-device[hidden],#nf-test[hidden]{display:none}
   .tb .i{font-size:1.28rem;line-height:1;opacity:.5;filter:grayscale(1)}
   .tb.on{color:var(--accent-strong)}
   .tb.on .i{opacity:1;filter:none}
@@ -845,7 +847,7 @@
     <button class="tb on" id="tab-library" role="tab" aria-selected="true"><span class="i">📚</span>Library</button>
     <button class="tb" id="tab-do" role="tab" aria-selected="false"><span class="i">✅</span>Do</button>
     <button class="tb" id="tab-quiz" role="tab" aria-selected="false"><span class="i">🧠</span>Quiz</button>
-    <button class="tb" id="tab-chat" role="tab" aria-selected="false"><span class="i">💬</span>Mentor</button>
+    <button class="tb" id="tab-chat" hidden role="tab" aria-selected="false"><span class="i">💬</span>Mentor</button>
   </nav>
   <div class="toast" id="toast" role="status"></div>
 </div>
@@ -1730,12 +1732,12 @@ async function showPaper(id){
     if(p.error){ area.innerHTML=""; toast("No saved exam for this book yet"); return; }
     btn.hidden=true;
     area.innerHTML=examResultHtml(p,p.questions,p.answers)+
-      `<div style="margin-top:12px"><button class="btn" id="paper-ask">Talk it through with the mentor</button></div>
-       <div style="margin-top:8px"><button class="btn ghost" id="paper-close">Close</button></div>`;
+      (ME.mentor ? `<div style="margin-top:12px"><button class="btn" id="paper-ask">Talk it through with the mentor</button></div>` : "")+
+      `<div style="margin-top:8px"><button class="btn ghost" id="paper-close">Close</button></div>`;
     $("paper-close").onclick=()=>openBook(id);
     /* The mentor already has the whole paper in its context, so this only has to open the
        conversation — no need to paste the exam into the message. */
-    $("paper-ask").onclick=()=>{
+    if(ME.mentor) $("paper-ask").onclick=()=>{
       $("tab-chat").click();
       const inp=$("chat-input");
       if(inp){ inp.value=`Let's go through my exam on ${b.title}.`; inp.focus(); }
@@ -2805,98 +2807,118 @@ const ICON={
   dot:     SVG('<circle cx="12" cy="12" r="3"/>'),
 };
 
-/* ---- Notifications, on their own screen ----
-   A row per kind, the switch on the right, and nothing else on the page. The single toggle
-   buried in the menu could only ever say on or off for one thing, and the menu was already
-   twelve rows tall.
-   Two separate yes/nos though, and treating them as one is how a switch comes to read ON
-   while nothing ever arrives: the SERVER knows what they want, the BROWSER owns whether it
-   is allowed to arrive. The header always reports the weaker of the two.
-   Nothing is asked on first open. The permission prompt appears when a switch is pressed —
-   a prompt nobody invited is the fastest way to be denied forever. */
-let notifyKinds=[], notifyKey=null;
-const notifyPerm=()=>(window.Notification&&Notification.permission)||"default";
-const notifySupported=()=>("Notification" in window)&&("serviceWorker" in navigator);
+/* Device enrollment and account notification topics are independent. */
+const notifySupported=()=>("Notification" in window)&&("serviceWorker" in navigator)&&("PushManager" in window);
 
-async function loadNotify(){
-  try{
-    const r=await api("/api/push");
-    if(r.ok){ const d=await r.json(); notifyKinds=d.kinds||[]; notifyKey=d.key; }
-  }catch(e){}
-}
-/* A VAPID key travels as base64url; the browser wants raw bytes. */
 function keyBytes(b64){
   const pad="=".repeat((4-b64.length%4)%4);
   const raw=atob((b64+pad).replace(/-/g,"+").replace(/_/g,"/"));
   return Uint8Array.from([...raw].map(c=>c.charCodeAt(0)));
 }
-async function ensureAllowed(){
-  if(!notifySupported()) return "unsupported";
-  if(notifyPerm()==="granted") return "ok";
-  if(notifyPerm()==="denied") return "denied";
-  const p=await Notification.requestPermission();
-  return p==="granted"?"ok":"denied";
-}
-async function currentSub(){
-  try{
-    if(!notifyKey) await loadNotify();
-    const reg=await navigator.serviceWorker.register("/sw.js");
-    await navigator.serviceWorker.ready;
-    return (await reg.pushManager.subscribe({userVisibleOnly:true,
-      applicationServerKey:keyBytes(notifyKey)})).toJSON();
-  }catch(e){ return null; }
+
+async function pushSetting(action, fields={}){
+  const response=await api("/api/push",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({action,...fields})});
+  const data=await response.json();
+  if(!response.ok) throw new Error(data.error||"push_failed");
+  return data;
 }
 
 async function openNotify(){
-  await loadNotify();
   const { close }=openSheet(
     `<div class="sheet-head">Notifications</div>
-     <p class="sheet-note" id="nf-state"></p>
-     <div class="sheet-body"><div class="switches" id="nf-list"></div></div>
+     <p class="sheet-note" id="nf-state" role="status">Checking this device…</p>
+     <div class="sheet-body">
+       <button class="btn" id="nf-device" hidden></button>
+       <button class="btn ghost" id="nf-test" hidden>Send test in 8 seconds</button>
+       <div class="switches" id="nf-list"></div>
+     </div>
      <button class="btn ghost" id="nf-x" style="margin-top:12px">Close</button>`,
     "Notifications");
+  const stateEl=$("nf-state"), device=$("nf-device"), test=$("nf-test"), list=$("nf-list");
   $("nf-x").onclick=close;
+  let key, kinds=[], sub=null, registered=false, busy=false;
 
-  const paint=()=>{
-    const perm=notifyPerm();
-    $("nf-state").textContent=!notifySupported()
-      ? "This browser can't show notifications."
-      : perm==="denied" ? "Blocked in your phone's settings — turn Kept back on there first."
-      : perm==="granted" ? "Sent to this device."
-      : "Turn one on and your phone will ask permission.";
-    $("nf-list").innerHTML=notifyKinds.map((k,i)=>
+  function paint(message){
+    const supported=notifySupported();
+    const allowed=supported && Notification.permission==="granted";
+    stateEl.textContent=message||(!supported ? "This browser cannot receive readKept notifications."
+      : !key ? "Push notifications are temporarily unavailable."
+      : Notification.permission==="denied" ? "Allow readKept notifications in your browser and Android settings."
+      : registered && allowed ? "This device is registered."
+      : "Enable this device to receive readKept notifications.");
+    device.hidden=!supported||!key;
+    device.textContent=registered ? "Disable on this device" : "Enable on this device";
+    device.disabled=busy||(!registered&&supported&&Notification.permission==="denied");
+    test.hidden=!registered||!allowed||!key;
+    test.disabled=busy;
+    list.innerHTML=kinds.map((k,i)=>
       `<div class="sw"><div class="sw-t">${esc(k.label)}<span>${esc(k.note)}</span></div>
-        <button class="sw-b${k.on?" on":""}" role="switch" aria-checked="${k.on?"true":"false"}"
-          aria-label="${esc(k.label)}" data-k="${i}"><i></i></button></div>`).join("");
-    $("nf-list").querySelectorAll("[data-k]").forEach(b=>b.onclick=()=>flip(+b.dataset.k));
-  };
+        <button class="sw-b${k.on?" on":""}" role="switch" aria-checked="${k.on}"
+          aria-label="${esc(k.label)}" data-k="${i}" ${busy?"disabled":""}><i></i></button></div>`).join("");
+    list.querySelectorAll("[data-k]").forEach(b=>b.onclick=()=>flip(+b.dataset.k));
+  }
 
   async function flip(i){
-    const k=notifyKinds[i]; if(!k) return;
-    const turningOn=!k.on;
-    if(turningOn){
-      const state=await ensureAllowed();
-      if(state==="unsupported"){ toast("This browser can't do notifications"); return; }
-      if(state==="denied"){
-        /* iOS refuses web push outright until the app is on the home screen, and saying so
-           is more use than a generic "blocked". */
-        const iOS=/iphone|ipad|ipod/i.test(navigator.userAgent);
-        const home=matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
-        toast(iOS&&!home?"Add Kept to your home screen first, then turn this on":"Notifications are blocked for this site");
-        paint(); return;
-      }
-    }
-    const sub=turningOn?await currentSub():null;
+    const k=kinds[i];
+    busy=true;
+    paint();
     try{
-      const r=await api("/api/push",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({kind:k.id,on:turningOn,sub})});
-      if(!r.ok) throw new Error("server");
-      notifyKinds=(await r.json()).kinds||notifyKinds;
+      kinds=(await pushSetting("preference",{kind:k.id,on:!k.on})).kinds;
       paint();
-      if(turningOn) toast("On — here's one now");
-    }catch(e){ toast("Couldn't save that — try again"); }
+    }catch{ paint("Couldn't save that notification preference."); }
+    finally{ busy=false; paint(stateEl.textContent); }
   }
-  paint();
+
+  device.onclick=async()=>{
+    busy=true;
+    paint();
+    try{
+      if(registered){
+        await pushSetting("remove",{endpoint:sub.endpoint});
+        registered=false;
+        await sub.unsubscribe();
+        sub=null;
+      }else if(await Notification.requestPermission()==="granted"){
+        const reg=await navigator.serviceWorker.register("/sw.js");
+        await navigator.serviceWorker.ready;
+        sub=await reg.pushManager.getSubscription();
+        if(!sub) sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:keyBytes(key)});
+        await pushSetting("register",{sub:sub.toJSON()});
+        registered=true;
+      }
+      paint();
+    }catch(err){
+      paint(err.message==="device_in_use"
+        ? "This browser subscription belongs to another account. Use that account to disable it, or use a separate browser profile."
+        : "Couldn't update this device. Try again.");
+    }finally{ busy=false; paint(stateEl.textContent); }
+  };
+
+  test.onclick=async()=>{
+    busy=true;
+    paint("Test scheduled in 8 seconds. Close readKept now to check your notification shade.");
+    try{
+      await pushSetting("test",{endpoint:sub.endpoint});
+      paint("The push service accepted the test. Check your notification shade.");
+    }catch(err){
+      registered=await pushSetting("status",{endpoint:sub.endpoint}).then(d=>d.registered).catch(()=>registered);
+      paint(err.message==="slow_down" ? "Too many tests. Wait a minute and try again."
+        : "Couldn't send the test. Check device registration and try again.");
+    }finally{ busy=false; paint(stateEl.textContent); }
+  };
+
+  try{
+    const response=await api("/api/push");
+    if(!response.ok) throw new Error("load_failed");
+    ({key,kinds}=await response.json());
+    if(notifySupported()){
+      const reg=await navigator.serviceWorker.getRegistration("/app");
+      if(reg) sub=await reg.pushManager.getSubscription();
+      if(sub) registered=(await pushSetting("status",{endpoint:sub.endpoint})).registered;
+    }
+    paint();
+  }catch{ paint("Couldn't check notification settings. Close this screen and try again."); }
 }
 
 /* ---- Bring your own AI key ----
@@ -3423,10 +3445,19 @@ function endRound(){
       else window.scrollTo(0,0);
     }
   }
-  $("tab-chat").onclick=()=>{
-    if(guestBlocked("Talk it over with the mentor","It reads your shelf and remembers between conversations — which needs somewhere to remember into.")) return;
-    tab("chat");
-  };
+  if(ME.mentor){
+    $("tab-chat").hidden=false;
+    $("tab-chat").onclick=()=>tab("chat");
+    const openMentorLink=()=>{
+      if(location.hash==="#mentor"){
+        history.replaceState(history.state,"",location.pathname+location.search);
+        if($("view-chat").hidden) tab("chat");
+        else loadHistory();
+      }
+    };
+    addEventListener("hashchange",openMentorLink);
+    openMentorLink();
+  }
   $("tab-quiz").onclick=()=>{ openId=null; tab("quiz"); };
   $("tab-do").onclick=()=>{ openId=null; tab("do"); };
   $("tab-library").onclick=()=>{ openId=null; tab("library"); };

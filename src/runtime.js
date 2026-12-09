@@ -102,6 +102,7 @@ export async function scheduleAgents() {
     for (const u of active) {
       const now = users.localNow(u.tz);
       for (const agent of agents) {
+        if (agent.id.startsWith('coach-') && !users.can(u, 'mentor')) continue;
         if (agent.ownerOnly && u.role !== 'owner') continue; // e.g. the backup runs once
         if (!scheduleMatches(agent.schedule, now)) continue;
         if (users.alreadyRan(u, agent.id, now.date)) continue;

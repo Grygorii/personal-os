@@ -105,6 +105,8 @@ export async function route({ chatId, from, text, image, messageId, callbackId }
     }
     return;
   }
+  if (!users.can(user, 'mentor')) return;
+
   // A runaway loop or a spammer can't burn the API budget or drown the bot.
   if (!users.rateLimit(user._id)) {
     console.warn(`[router] rate limited ${user._id}`);
