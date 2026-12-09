@@ -580,11 +580,16 @@
   /* The tab bar is a way to stop reading. While a book is open it is gone. */
   html.reading .tabbar{display:none}
   html.reading body{overflow:hidden}
+  html.reading .wrap{overflow-x:clip}
   .rdtop{flex:none;display:flex;align-items:center;gap:4px;padding:6px 6px;
     padding-top:calc(6px + env(safe-area-inset-top));
     border-bottom:1px solid var(--line);background:var(--surface)}
-  .rdtitle{flex:1;min-width:0;font-family:var(--serif);font-size:.9rem;color:var(--muted);
-    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 4px}
+  .rdheading{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:6px;padding:0 4px}
+  .rdtitle{min-width:0;max-width:100%;font-family:var(--serif);font-size:.9rem;color:var(--muted);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .rdoffline{flex:none;padding:1px 6px;border-radius:4px;background:var(--accent-tint);
+    font:500 .72rem/1.3 var(--sans);color:var(--muted);white-space:nowrap}
+  @media(max-width:360px){.rdheading{flex-direction:column;gap:1px}}
   .rdbtn{flex:none;min-width:38px;height:38px;border:0;background:none;color:var(--ink);
     font-family:var(--sans);font-size:1rem;cursor:pointer;border-radius:9px}
   .rdbtn:active{background:var(--raise)}
@@ -617,12 +622,14 @@
   .rdwait{color:var(--faint);text-align:center;padding:32px 0;font-family:var(--sans);font-size:.9rem}
   .rdnav{display:flex;gap:10px;max-width:38ch;margin:0 auto;padding:8px 20px 30px}
   .rdnav .btn{flex:1}
-  .rdbot{position:relative;flex:none;display:flex;align-items:center;justify-content:space-between;gap:6px;
+  .rdbot{position:relative;flex:none;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;
     padding:7px 14px;padding-bottom:calc(7px + env(safe-area-inset-bottom));
     border-top:1px solid var(--line);background:var(--surface)}
   .rdpos{font-family:var(--sans);font-size:.78rem;color:var(--muted);letter-spacing:.02em}
   .rdmeta{min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
-  .rdactions{display:flex;flex:none;gap:6px;margin-left:auto}
+  .rdactions{display:flex;flex-wrap:wrap;max-width:100%;gap:6px;margin-left:auto}
+  .rdcount{display:inline-block;min-width:1.45em;margin-inline-start:2px;padding:1px 3px;border-radius:4px;
+    background:var(--surface);color:var(--muted);font-size:.75rem;font-variant-numeric:tabular-nums}
   #rd-pdf-mode[hidden]{display:none}
   .rdbody.pdf-original{padding-inline:8px;max-width:none}
   .rdbody.pdf-original canvas{display:block;max-width:none;height:auto;margin:0 auto;background:white}
@@ -630,6 +637,7 @@
   .rdkeep{border:1px solid var(--line);background:var(--raise);color:var(--ink);
     border-radius:10px;padding:0 10px;white-space:nowrap;height:var(--tap);min-height:var(--tap);
     font-family:var(--sans);font-size:.82rem;font-weight:600;cursor:pointer}
+  @media(max-width:360px){.rdactions .rdkeep{padding-inline:4px}}
   /* Sits above the footer, not over the words being selected. */
   .rdsel{position:absolute;left:0;right:0;bottom:calc(100% + 6px);
     display:flex;gap:8px;justify-content:center;padding:0 12px;z-index:2}
@@ -671,7 +679,7 @@
   .resume-book{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 15px;border:1px solid var(--line);border-radius:14px;background:var(--surface);margin:14px 0}
   .resume-book[hidden],.sheet [hidden],#resume-book[hidden],[hidden].reader-mode{display:none}
   .resume-book b{display:block;font:600 1.15rem var(--serif)}
-  .offline-label{display:none}.offline-ready .offline-label{display:block}
+  .offline-label{display:none}.offline-ready .offline-label:not([hidden]){display:block}
   .book-entry{margin:12px 0 0}.book-entry small{color:var(--muted);font-size:.8rem}.book-summary #b-log{background:none;border:0;text-decoration:underline;text-underline-offset:3px;color:var(--ink);font:inherit;padding:0 6px}.book-summary{display:flex;align-items:center;gap:12px;color:var(--muted)}
   .book-more,.composer-toggle,.task-more{margin:8px 0}
   summary{cursor:pointer;padding:10px 0;min-height:var(--tap);font-weight:600}
@@ -682,7 +690,7 @@
   .sheet .form-footer{flex:none;padding-top:8px;display:flex;gap:8px;align-items:center;background:var(--surface)}
   .form-footer button{flex:1}.sheet-bg{height:var(--sheet-vh,100%);top:var(--sheet-top,0px);bottom:auto}
   .sheet{max-height:min(90dvh,100%)}.toast{z-index:125}html.reading .toast{bottom:calc(68px + env(safe-area-inset-bottom))}.toast button{margin-left:7px;background:transparent;color:inherit;border:0;text-decoration:underline;pointer-events:auto}
-  .rdbtn{min-width:44px}.rdtop #rd-title{text-align:center}.rdmeta{flex:1}.rdmeta #rd-toc{background:none;border:0;color:var(--ink);font-weight:650;text-align:left;padding:0}
+  .rdbtn{min-width:44px}.rdmeta{flex:1 1 min-content}.rdmeta #rd-toc{background:none;border:0;color:var(--ink);font-weight:650;text-align:left;padding:0}
   .rdpos{display:block;font-size:.7rem}.rdbot{padding-inline:10px}.rdbody.align-left p{text-align:start}
   .rdsel{flex-wrap:wrap}.reader-setting{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0}
   .reader-setting button{margin:0 2px}.chapter-current{font-weight:bold;background:var(--accent-tint)}
@@ -860,7 +868,10 @@
   <div class="reader" id="reader" hidden>
     <header class="rdtop">
       <button class="rdbtn" id="rd-close" aria-label="Back to Library">‹ Library</button>
-      <div class="rdtitle" id="rd-title"></div>
+      <div class="rdheading">
+        <span class="rdtitle" id="rd-title"></span>
+        <span class="rdoffline offline-label" id="rd-offline" hidden>Available offline</span>
+      </div>
       <button class="rdbtn" id="rd-settings" aria-label="Reading settings">Aa</button>
     </header>
     <div class="rdscroll" id="rd-scroll">
@@ -875,8 +886,8 @@
         <button id="rd-toc" type="button"><span id="rd-nav-label">Chapters</span> ▴<span class="rdpos" id="rd-pos"></span></button>
       </div>
       <div class="rdactions">
-        <button class="rdkeep" id="rd-task" type="button">＋ To do</button>
-        <button class="rdkeep" id="rd-note" type="button">＋ Thought</button>
+        <button class="rdkeep" id="rd-task" type="button">＋ To do <span class="rdcount" id="rd-task-count">0</span></button>
+        <button class="rdkeep" id="rd-note" type="button">＋ Thought <span class="rdcount" id="rd-note-count">0</span></button>
       </div>
       <div class="rdsel" id="rd-sel" hidden>
         <button id="rd-mean" class="alt" hidden>Meaning</button>
@@ -991,6 +1002,8 @@ function syncStatus(kind){
 function cacheShelf(next){
   state=next;
   libraryCache.save(state);
+  const id=$("reader").dataset.bookId;
+  if(id) drawReaderCounts(bookOf(id));
 }
 const shelfSync=createKeptLibrarySync({
   read:()=>state, write:cacheShelf, owner:cacheOwner,
@@ -1494,9 +1507,9 @@ function openBook(id){
     /* A count on the tab is the whole reason to look at it. Open tasks rather than all of
        them — a "3" that never moves because they are all finished tells you nothing. Zero is
        left blank instead of showing a 0, which reads as a problem rather than as an invitation. */
-    const openTasks=ts.filter(t=>t.status!=="done").length;
+    const {thoughts,openTasks}=bookCounts(b);
     const unread=[...ts,...qs].reduce((n,x)=>n+replyCount(x),0);
-    $("c-notes").textContent=(b.notes||[]).length||"";
+    $("c-notes").textContent=thoughts||"";
     $("c-tasks").textContent=openTasks||"";
     $("c-qs").textContent=qs.length||"";
     /* One dot on the switcher when somebody has actually written back, because that is the
@@ -2410,6 +2423,12 @@ function patch(id,p){const b=state.books.find(x=>x.id===id);if(!b)return;Object.
    conversation survives the app you happened to ask in.
    Both live on the book document and ride the same sync as thoughts. */
 const bookOf=id=>state.books.find(x=>x.id===id);
+function bookCounts(book){
+  return {
+    thoughts:book?.notes?.length||0,
+    openTasks:(book?.tasks||[]).filter(task=>task.status!=="done").length
+  };
+}
 const listOf=(b,kind)=>{ const k=kind==="tasks"?"tasks":"questions"; b[k]=Array.isArray(b[k])?b[k]:[]; return b[k]; };
 const stepsDone=t=>(t.steps||[]).filter(s=>s.done).length;
 const pctOf=t=>(t.steps||[]).length?Math.round(stepsDone(t)/t.steps.length*100):(t.status==="done"?100:0);
@@ -4376,6 +4395,7 @@ async function rdShow(idx, anchor) {
   if(!valid()) return;
   body.innerHTML = '';
   [...src.childNodes].forEach((n) => body.appendChild(document.importNode(n, true)));
+  $('rd-offline').hidden=false;
 
   /* Links inside the book — cross-references, footnotes — should move the reader, not leave
      the app. Anything genuinely external opens away from us, and never with a referrer. */
@@ -4432,6 +4452,7 @@ async function rdShowPdf(idx){
       if(!current()) return false;
       body.replaceChildren(canvas);
     }
+    $('rd-offline').hidden=false;
     scroll.scrollTop=0;
     rdSyncMeta();
     return true;
@@ -4570,6 +4591,14 @@ function rdKeep(text, page, passage=readerPassage()) {
   toast(page ? `Kept from p.${page}` : 'Thought kept');
 }
 
+function drawReaderCounts(book){
+  const {thoughts,openTasks}=bookCounts(book);
+  $("rd-note-count").textContent=thoughts;
+  $("rd-task-count").textContent=openTasks;
+  $("rd-note").ariaLabel=`Add a thought. ${thoughts} saved ${thoughts===1?"thought":"thoughts"} in this book.`;
+  $("rd-task").ariaLabel=`Add a to-do. ${openTasks} unfinished ${openTasks===1?"to-do":"to-dos"} in this book.`;
+}
+
 async function rdOpen(id) {
   const book = state.books.find((x) => x.id === id);
   if (!book) return;
@@ -4585,6 +4614,9 @@ async function rdOpen(id) {
   localStorage.setItem(KEY+":last-read",id);
   const opts=rdPrefs();
   $("rd-body").classList.toggle("align-left",opts.align==="left");
+  $('reader').dataset.bookId=id;
+  drawReaderCounts(bookOf(id));
+  $('rd-offline').hidden=true;
   $('reader').hidden = false;
   document.documentElement.classList.add('reading');
   $('rd-title').textContent = book.title || 'Reading';
@@ -4663,6 +4695,7 @@ function rdClose() {
     rd.pdf?.destroy().catch(()=>{});
   }
   rd = null;
+  delete $('reader').dataset.bookId;
   $('reader').hidden = true;
   $('rd-sel').hidden = true;
   document.documentElement.classList.remove('reading');
@@ -4919,19 +4952,21 @@ async function takeIncoming() {
    is unavailable the promise rejects, we keep the empty set, and the cost is the shortcut
    button — never the shelf. */
 rdWire();
-if(!offlineShell&&"serviceWorker" in navigator){
+if("serviceWorker" in navigator){
   const confirmOffline=worker=>{
+    document.documentElement.classList.remove("offline-ready");
     if(!worker) return;
     const channel=new MessageChannel();
     const timeout=setTimeout(()=>channel.port1.close(),5000);
     channel.port1.onmessage=event=>{
       clearTimeout(timeout);channel.port1.close();
-      if(event.data==="reader-ready") document.documentElement.classList.add("offline-ready");
+      if(event.data==="reader-ready"&&worker===navigator.serviceWorker.controller) document.documentElement.classList.add("offline-ready");
     };
     worker.postMessage("reader-cache-status",[channel.port2]);
   };
   navigator.serviceWorker.addEventListener("controllerchange",()=>confirmOffline(navigator.serviceWorker.controller));
-  navigator.serviceWorker.register("/sw.js").then(()=>navigator.serviceWorker.ready).then(reg=>confirmOffline(reg.active)).catch(()=>{});
+  confirmOffline(navigator.serviceWorker.controller);
+  if(!offlineShell) navigator.serviceWorker.register("/sw.js").catch(()=>{});
 }
 const startPath=new URLSearchParams(location.search).get("start");
 if(startPath==="file"){

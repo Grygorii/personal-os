@@ -2856,7 +2856,12 @@ self.addEventListener('install',e=>e.waitUntil((async()=>{
   await self.skipWaiting();
 })()));
 self.addEventListener('message',e=>{
-  if(e.data==='reader-cache-status'&&e.ports?.[0]) e.ports[0].postMessage('reader-ready');
+  if(e.data!=='reader-cache-status'||!e.ports?.[0]) return;
+  const reply=e.ports[0];
+  e.waitUntil(caches.match(shell,{cacheName}).then(
+    cached=>reply.postMessage(cached?'reader-ready':'reader-unavailable'),
+    ()=>reply.postMessage('reader-unavailable')
+  ));
 });
 self.addEventListener('activate',e=>e.waitUntil((async()=>{
   for(const name of await caches.keys()) if(name.startsWith('kept-public-reader-')&&name!==cacheName) await caches.delete(name);
