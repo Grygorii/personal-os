@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { chat } from './llm.js';
 import { getProfile, col, logEvent, recentCount } from './db.js';
 import { send, sendButtons, sendPings, sendLong } from './telegram.js';
@@ -630,14 +631,18 @@ export async function handle(userText, image = null, opts = {}) {
 }
 
 // The last stretch of conversation, for the web chat to render on load.
-export async function history(limit = 30) {
+export async function history(limit = 30, checkId = null) {
   const rows = await col('conversation').find().sort({ ts: -1 }).limit(limit).toArray();
+  if (/^[a-f0-9-]{36}$/.test(checkId||'') && !rows.some(row=>row.checkIn?.id===checkId)) {
+    const linked=await col('conversation').findOne({'checkIn.id':checkId});
+    if(linked) rows.push(linked);
+  }
   return rows.reverse().map((m) => ({ role: m.role, text: m.text, ts: m.ts, checkIn: m.checkIn }));
 }
 
-async function notifyMentor() {
+async function notifyMentor(id) {
   try {
-    await mentorCheckIn(currentUser());
+    await mentorCheckIn(currentUser(),id);
   } catch (err) {
     console.warn('[push] Mentor check-in failed:', err.name);
   }
@@ -659,11 +664,12 @@ export async function checkIn(kind, clock = users.localClock(currentUser()?.tz))
       ? 'Good morning. What would make today feel well spent?'
       : 'What went well today, and what would you like to pick up tomorrow?';
   const reply = checkInText(clock, body);
-  await remember('coach', reply, { kind, date: clock.date, ...(task ? { task: task.link } : {}) });
+  const id=randomUUID();
+  await remember('coach', reply, { id, kind, date: clock.date, ...(task ? { task: task.link } : {}) });
   const telegram = task
-    ? sendButtons(reply, [{ text: 'Open in readKept', url: `${config.appUrl}/app#mentor` }])
+    ? sendButtons(reply, [{ text: 'Open in readKept', url: `${config.appUrl}/app#mentor/${id}` }])
     : send(reply);
-  await Promise.all([telegram, notifyMentor()]);
+  await Promise.all([telegram, notifyMentor(id)]);
 }
 
 // After a quick shortcut log, decide whether to wake the coach to NOTICE a
@@ -759,8 +765,9 @@ export async function weeklyReview(clock = users.localClock(currentUser()?.tz)) 
     '. Write a SHORT, warm reflection (2–4 sentences): name the ONE trend that matters most — a rise worth celebrating or a dip worth getting curious about — and nod gently at the week ahead. Do NOT recite all the numbers; the report card below already shows them. Omit dates and weekdays from the reflection.)';
   const { reply: reflection } = await think(trigger, null, clock);
   const reply = checkInText(clock, reflection);
-  await remember('coach', reply, { kind: 'weekly', date: clock.date });
-  await Promise.all([notifyMentor(), (async () => {
+  const id=randomUUID();
+  await remember('coach', reply, { id, kind: 'weekly', date: clock.date });
+  await Promise.all([notifyMentor(id), (async () => {
     await send(reply);
     await send('```\n' + block + '\n```');
   })()]);

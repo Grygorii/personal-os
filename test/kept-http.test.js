@@ -30,3 +30,19 @@ test('every inline app script parses, including the new sync and mentor wiring',
   assert.match(html, /src="\/library-sync\.js"/);
   assert.match(html, /if\(!await flushSaves\(\)\)/);
 });
+
+test('offline shell is anonymous even when requested with cookies and the worker only caches reader assets',async t=>{
+  const server=startServer(0,'offline-regression');
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  await once(server,'listening');
+  const base='http://127.0.0.1:'+server.address().port;
+  const html=await (await fetch(base+'/offline-reader',{headers:{cookie:'kept_reader=unused'}})).text();
+  assert.match(html,/window\.__me=\{"guest":true,"offline":true,"mentor":false,"can":\[\]\}/);
+  assert.doesNotMatch(html,/<script src="https:\/\/telegram.org/);
+  const fonts=await (await fetch(base+'/pdf-reader-fonts.json')).json();
+  assert.ok(Object.keys(fonts).some(k=>k.endsWith('.bcmap')));
+  assert.ok(Object.keys(fonts).some(k=>k.endsWith('.ttf')));
+  const worker=await (await fetch(base+'/sw.js')).text();
+  assert.match(worker,/credentials:'omit'/);
+  assert.doesNotMatch(worker,/cache\.put\(e\.request/);
+});

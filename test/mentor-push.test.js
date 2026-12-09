@@ -46,6 +46,7 @@ test('Mentor is owner-only and test pushes go to the requested account device', 
       },
     },
     conversation: {
+      findOne: async q=>conversations.find(row=>row.userId===q.userId&&row.checkIn?.id===q['checkIn.id'])||null,
       insertOne: async (row) => conversations.push(row),
       find: ({ userId }) => ({
         toArray: async () => conversations.filter((row) => row.userId === userId),
@@ -122,12 +123,19 @@ test('Mentor is owner-only and test pushes go to the requested account device', 
   assert.equal(conversations.length, 0);
   await runAs(owner, () => checkIn('morning', checkInClock));
   const ownerHistory = await (await request('/api/chat', owner)).json();
+  const checkId=ownerHistory.messages[0].checkIn.id;
+  assert.match(checkId,/^[a-f0-9-]{36}$/);
   assert.deepEqual(ownerHistory.messages[0].checkIn, {
+    id:checkId,
     kind: 'morning', date: '2026-12-10', task: { bookId: 'my-book', taskId: 'my-task' },
   });
   assert.match(ownerHistory.messages[0].text, /^Thursday,? 10 December 2026/);
   assert.equal(telegram[0].chat_id, 'owner-chat');
-  assert.match(telegram[0].reply_markup.inline_keyboard[0][0].url, /\/app#mentor$/);
+  assert.ok(telegram[0].reply_markup.inline_keyboard[0][0].url.endsWith("/app#mentor/"+checkId));
+  assert.equal(sends.at(-1).url,"/app#mentor/"+checkId);
+  assert.equal((await request('/api/chat?check='+checkId,reader)).status,403);
+  const ownLink=await (await request('/api/chat?check='+checkId,owner)).json();
+  assert.equal(ownLink.messages[0].checkIn.id,checkId);
   assert.equal(sends.at(-1).endpoint, phone);
   assert.doesNotMatch(JSON.stringify(sends.at(-1)), /Private task/);
   assert.equal((await request('/api/push', owner, { action: 'test', endpoint: phone })).status, 200);

@@ -60,3 +60,9 @@ test('a task is nudged at most daily and twice in a week until manually resumed'
   books[0].tasks[0].reminderResetAt = at.getTime();
   assert.equal(nextReminder(books, reminders, tomorrow).link.bookId, 'book-a');
 });
+
+test('a passage survives task sync only with an edition and valid source position',()=>{
+  const passage={format:'epub',file:'a'.repeat(64),section:2,block:5,offset:8,length:12};
+  assert.deepEqual(cleanTasks([{title:'Revisit',passage}])[0].passage,passage);
+  assert.equal(cleanTasks([{title:'Old entry',passage:{format:'pdf',section:1}}])[0].passage,undefined);
+});

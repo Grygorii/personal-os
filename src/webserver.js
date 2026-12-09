@@ -2,13 +2,14 @@ import { setTimeout as delay } from 'node:timers/promises';
 import http from 'http';
 import { verifyInitData } from './miniapp.js';
 import crypto from 'crypto';
-import { readFile } from 'fs/promises';
+import { readFile, readdir } from 'fs/promises';
+import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'url';
 import { col, rawCol, getProfile, logEvent, dbStats } from './db.js';
 import { config } from './config.js';
 import { chat } from './llm.js';
 import { reflow, looksWrapped } from './text.js';
-import { safeUrl, rid, cleanSteps, cleanTasks, cleanQuestions, cleanWord } from './shape.js';
+import { safeUrl, rid, cleanSteps, cleanTasks, cleanQuestions, cleanWord, cleanPassage } from './shape.js';
 import { parseGrades, gradedAny, RUBRIC } from './grade.js';
 import { LANGUAGES, isLanguage } from './ctx.js';
 import { sendPings, send as sendTelegram } from './telegram.js';
@@ -124,6 +125,8 @@ const ROUTES = {
 // generic thumbnail on the home screen — right after someone decided to trust it enough to
 // install. These are real PNGs (see scripts/make-icons.mjs).
 const ASSETS = {
+  '/book-import.js': {file:'book-import.js',type:'application/javascript',cache:'no-cache'},
+  '/reader-passages.js': {file:'reader-passages.js',type:'application/javascript',cache:'no-cache'},
   '/library-cache.js': { file: 'library-cache.js', type: 'application/javascript', cache: 'no-store' },
   '/pdf-reader.mjs': { file: 'pdf-reader.mjs', type: 'application/javascript', cache: 'no-cache' },
   '/library-sync.js': { file: 'library-sync.js', type: 'application/javascript', cache: 'no-store' },
@@ -619,6 +622,7 @@ async function saveBooks(books, expectedRevision, owner) {
       page: n.page == null ? null : Number(n.page) || null,
       ts: Number(n.ts) || Date.now(),
       ...(n.pageSource === 'pdf' ? { pageSource: 'pdf' } : {}),
+      ...cleanPassage(n.passage),
     })),
     cover: b.cover == null ? null : Number(b.cover) || null, // Open Library cover id
     // How this book is holding up in the quiz. Kept per book rather than per thought: it's
@@ -1665,6 +1669,29 @@ async function examPaper({ title, eid }) {
 // The deck and body pages are HTML fragments (authored for the Artifact host, which adds
 // <head>). When we serve them ourselves we wrap them in a real document so mobile viewport,
 // charset, and (for sub-pages) a "‹ Home" link all work.
+// One public download also prepares glyph maps for pages the reader has never visited.
+let offlineFonts;
+async function pdfFontBundle(){
+  if(!offlineFonts){
+    offlineFonts=(async()=>{
+      const assets={};
+      for(const folder of ['cmaps','standard_fonts']){
+        const dir=new URL('../node_modules/pdfjs-dist/'+folder+'/',import.meta.url);
+        for(const name of await readdir(dir)){
+          if(!/^[a-z0-9_-]+\.(bcmap|pfb|ttf)$/i.test(name)) continue;
+          assets['/pdfjs/'+folder+'/'+name]=(await readFile(new URL(name,dir))).toString('base64');
+        }
+      }
+      return gzipSync(JSON.stringify(assets));
+    })().catch(error=>{offlineFonts=null;throw error;});
+  }
+  return offlineFonts;
+}
+
+function readerCookie(key,ttl=0){
+  return 'kept_reader='+(key||'')+'; Path=/; Secure; SameSite=Lax; Max-Age='+ttl;
+}
+
 function wrap(fragment, homeBar) {
   if (/<!doctype/i.test(fragment)) return fragment; // already a full document (home.html)
   const bar = homeBar
@@ -1838,7 +1865,7 @@ export function startServer(port = process.env.PORT || 8080, build = 'dev') {
         return;
       }
       countStep('signed_in', req);
-      res.writeHead(302, { Location: '/app', 'Set-Cookie': [sessionCookie(createSession(acct._id)), ...await clearPreviousPushDevice(req, acct._id)] });
+      res.writeHead(302, { Location: '/app', 'Set-Cookie': [sessionCookie(createSession(acct._id)), readerCookie(), ...await clearPreviousPushDevice(req, acct._id)] });
       res.end();
       return;
     }
@@ -1870,7 +1897,7 @@ export function startServer(port = process.env.PORT || 8080, build = 'dev') {
       countStep('signed_in', req);
       res.writeHead(200, {
         'Content-Type': 'application/json',
-        'Set-Cookie': [sessionCookie(createSession(acct._id)), clearedRefCookie, ...await clearPreviousPushDevice(req, acct._id)],
+        'Set-Cookie': [sessionCookie(createSession(acct._id)), readerCookie(), clearedRefCookie, ...await clearPreviousPushDevice(req, acct._id)],
       });
       res.end(JSON.stringify({ ok: true }));
       return;
@@ -1916,7 +1943,7 @@ export function startServer(port = process.env.PORT || 8080, build = 'dev') {
       countStep('signed_in', req);
       res.writeHead(302, {
         Location: '/app',
-        'Set-Cookie': [sessionCookie(createSession(acct._id)), clearedRefCookie, ...await clearPreviousPushDevice(req, acct._id)],
+        'Set-Cookie': [sessionCookie(createSession(acct._id)), readerCookie(), clearedRefCookie, ...await clearPreviousPushDevice(req, acct._id)],
       });
       res.end();
       return;
@@ -2249,7 +2276,7 @@ export function startServer(port = process.env.PORT || 8080, build = 'dev') {
       return;
     }
     if (path === '/auth/logout') {
-      res.writeHead(302, { Location: '/', 'Set-Cookie': [clearedCookie, ...await clearPreviousPushDevice(req)] });
+      res.writeHead(302, { Location: '/', 'Set-Cookie': [clearedCookie, readerCookie(), ...await clearPreviousPushDevice(req)] });
       res.end();
       return;
     }
@@ -2281,6 +2308,13 @@ export function startServer(port = process.env.PORT || 8080, build = 'dev') {
       res.on('finish', () => req.socket?.end());
       return;
     }
+    if(path==='/offline-reader'){
+      const journal=await readFile(new URL('../reading/journal.html',import.meta.url),'utf8');
+      const fragment=journal.replace('ME_JSON',JSON.stringify({guest:true,offline:true,mentor:false,can:[]}));
+      res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-cache'});
+      res.end(wrap(fragment,false).replace('<script src="https://telegram.org/js/telegram-web-app.js"></script>',''));
+      return;
+    }
     if (path === '/app' || path === '/signin') {
       countVisit('app', req);
       // Launched from a home-screen icon: the manifest's start_url carries ?home=1, and that
@@ -2294,6 +2328,9 @@ export function startServer(port = process.env.PORT || 8080, build = 'dev') {
       // looks like the product is broken rather than "please sign in again".
       const acct = sid ? await rawCol('users').findOne({ _id: sid }) : null;
       const signedIn = !!acct && users.isAllowed(acct);
+      const sessionToken=parseCookies(req.headers.cookie).kept_session;
+      // A one-way local cache selector. Never accepted by an API as authentication.
+      const offlineKey=signedIn?crypto.createHash('sha256').update(sessionToken).digest('hex'):null;
       // Reaching step three is a fact about a PERSON, not a day, so it is stamped on the
       // account the first time they arrive from their own home screen. Written once and
       // never again, so the date means "when they installed it", not "when they last opened
@@ -2336,6 +2373,7 @@ export function startServer(port = process.env.PORT || 8080, build = 'dev') {
             'ME_JSON',
             JSON.stringify({
               guest: !signedIn,
+              offlineKey,
               id: signedIn ? String(acct._id) : null,
               owner: acct?.role === 'owner',
               mentor: signedIn && users.can(acct, 'mentor'),
@@ -2357,7 +2395,11 @@ export function startServer(port = process.env.PORT || 8080, build = 'dev') {
           ? html.replace(/<!--NOGOOGLE-->[\s\S]*?<!--\/NOGOOGLE-->/g, '')
           : html.replace(/<!--GOOGLE-->[\s\S]*?<!--\/GOOGLE-->/g, '');
         const headers = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' };
-        if (validRef) headers['Set-Cookie'] = signedIn ? clearedRefCookie : refCookie(validRef);
+        if(path==='/app'){
+          const ttl=signedIn?Math.max(0,Math.floor((Number(sessionToken.split('.')[1])-Date.now())/1000)):0;
+          headers['Set-Cookie']=[readerCookie(offlineKey,ttl)];
+        }
+        if (validRef) headers['Set-Cookie'] = [...headers['Set-Cookie']||[], signedIn ? clearedRefCookie : refCookie(validRef)];
         res.writeHead(200, headers);
         res.end(wrap(html, false));
       } catch (err) {
@@ -2622,7 +2664,10 @@ export function startServer(port = process.env.PORT || 8080, build = 'dev') {
           // The mentor, in the browser. Same brain, same memory, same logging as Telegram —
           // and the same guardrails, since a web message costs exactly as much as a chat one.
           if (path === '/api/chat') {
-            if (req.method !== 'POST') return { messages: await coach.history() };
+            if (req.method !== 'POST') {
+              const check=new URL(req.url,'http://localhost').searchParams.get('check');
+              return {messages:await coach.history(30,check)};
+            }
             const text = String(body?.text || '').trim();
             if (!text) return { error: 'empty' };
             const finding = moderation.screen(text, []);
@@ -2742,6 +2787,11 @@ export function startServer(port = process.env.PORT || 8080, build = 'dev') {
       );
       return;
     }
+    if(path==='/pdf-reader-fonts.json'){
+      const data=await pdfFontBundle();
+      res.writeHead(200,{'Content-Type':'application/json','Content-Encoding':'gzip','Cache-Control':'public, max-age=86400'});
+      res.end(data);return;
+    }
     const pdfAsset = path.match(/^\/pdfjs\/(?:(pdf(?:\.worker)?\.mjs)|(cmaps\/[a-z0-9_-]+\.bcmap|standard_fonts\/[a-z0-9_-]+\.(?:pfb|ttf)))$/i);
     if (pdfAsset) {
       const file = pdfAsset[1] ? `build/${pdfAsset[1]}` : pdfAsset[2];
@@ -2791,20 +2841,47 @@ export function startServer(port = process.env.PORT || 8080, build = 'dev') {
       return;
     }
     if (path === '/sw.js') {
-      // Still caches nothing — pages here show live personal data, and a stale one is worse
-      // than a slow one. It now also receives the daily thought and opens the app when the
-      // notification is tapped. If a push arrives with no readable payload it is ignored
-      // rather than shown as an empty notification, which some platforms otherwise do.
       res.writeHead(200, { 'Content-Type': 'application/javascript', 'Cache-Control': 'no-cache' });
-      res.end(`self.addEventListener('install',e=>self.skipWaiting());
-self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
+      res.end(`const cacheName='kept-public-reader-'+${JSON.stringify(BUILD)};
+const shell='/offline-reader';
+const common=[shell,'/library-cache.js','/library-sync.js','/book-import.js','/reader-passages.js','/pdf-reader.mjs','/pdfjs/pdf.mjs','/pdfjs/pdf.worker.mjs'];
+self.addEventListener('install',e=>e.waitUntil((async()=>{
+  const cache=await caches.open(cacheName);
+  await cache.addAll(common.map(path=>new Request(path,{credentials:'omit',cache:'reload'})));
+  const response=await fetch('/pdf-reader-fonts.json',{credentials:'omit',cache:'reload'});
+  if(!response.ok) throw new Error('Reader fonts unavailable');
+  const fonts=await response.json();
+  await Promise.all(Object.entries(fonts).map(([path,data])=>cache.put(path,
+    new Response(Uint8Array.from(atob(data),c=>c.charCodeAt(0)),{headers:{'Content-Type':'application/octet-stream'}}))));
+  await self.skipWaiting();
+})()));
+self.addEventListener('message',e=>{
+  if(e.data==='reader-cache-status'&&e.ports?.[0]) e.ports[0].postMessage('reader-ready');
+});
+self.addEventListener('activate',e=>e.waitUntil((async()=>{
+  for(const name of await caches.keys()) if(name.startsWith('kept-public-reader-')&&name!==cacheName) await caches.delete(name);
+  await self.clients.claim();
+})()));
 // A book shared into the app from the phone's share sheet. The whole point of handling it
 // HERE is that respondWith answers the POST from inside the browser, so the file is put
 // straight into local storage and never travels to us. Without this the same POST would go
 // out over the network, which is exactly the thing the reader promises never happens.
 self.addEventListener('fetch',e=>{
   var url=new URL(e.request.url);
-  if(e.request.method==='POST'&&url.pathname==='/app/receive') e.respondWith(receiveShare(e.request));
+  if(url.origin!==self.location.origin) return;
+  if(e.request.method==='POST'&&url.pathname==='/app/receive'){e.respondWith(receiveShare(e.request));return;}
+  if(e.request.method!=='GET') return;
+  if(e.request.mode==='navigate'&&url.pathname==='/app'){
+    e.respondWith(fetch(e.request).catch(()=>caches.open(cacheName).then(cache=>cache.match(shell))));
+  }else if(!url.search&&(common.includes(url.pathname)||url.pathname.startsWith('/pdfjs/cmaps/')||url.pathname.startsWith('/pdfjs/standard_fonts/'))){
+    e.respondWith((async()=>{
+      const cache=await caches.open(cacheName), hit=await cache.match(url.pathname);
+      if(hit) return hit;
+      const response=await fetch(new Request(url.href,{credentials:'omit'}));
+      if(response.ok) await cache.put(url.pathname,response.clone());
+      return response;
+    })());
+  }
 });
 // Every failure lands on the app with a flag rather than an error page: somebody who has just
 // shared a book should end up looking at their library, not at a stack trace.
@@ -2812,22 +2889,27 @@ function receiveShare(req){
   return req.formData().then(function(fd){
     var f=fd.get('book');
     if(!f||!f.size) return Response.redirect('/app?shared=none',303);
+    if(f.size>40*1024*1024) return Response.redirect('/app?shared=none',303);
+    var token=crypto.randomUUID();
     return f.arrayBuffer()
-      .then(function(buf){ return stashIncoming(f.name||'book.epub',buf); })
-      .then(function(){ return Response.redirect('/app?shared=1',303); })
+      .then(async function(buf){
+        var marker=self.cookieStore&&await self.cookieStore.get('kept_reader');
+        return stashIncoming(f.name||'book.epub',buf,token,marker?.value||'');
+      })
+      .then(function(){ return Response.redirect('/app?shared='+token,303); })
       .catch(function(){ return Response.redirect('/app?shared=none',303); });
   }).catch(function(){ return Response.redirect('/app?shared=none',303); });
 }
 // Same database and store the reader uses, under a reserved key the app collects on its next
 // load. A worker cannot open a sheet and ask which book this is; it can only put the file
 // where the app will find it.
-function stashIncoming(name,buf){
+function stashIncoming(name,buf,token,scope){
   return new Promise(function(res,rej){
     var r=indexedDB.open('kept-books',1);
     r.onupgradeneeded=function(){ if(!r.result.objectStoreNames.contains('files')) r.result.createObjectStore('files'); };
     r.onsuccess=function(){
       try{
-        var q=r.result.transaction('files','readwrite').objectStore('files').put({name:name,buf:buf,at:Date.now()},'incoming');
+        var q=r.result.transaction('files','readwrite').objectStore('files').put({name:name,buf:buf,scope:scope,at:Date.now()},'incoming:'+token);
         q.onsuccess=function(){ res(); };
         q.onerror=function(){ rej(q.error); };
       }catch(err){ rej(err); }

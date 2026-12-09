@@ -664,6 +664,34 @@
     opacity:0;transition:opacity .28s;pointer-events:none}
   .toast.show{opacity:1}
   @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+  .tb.on{background:var(--accent-tint);box-shadow:inset 0 -3px var(--accent)}
+  .tb .i{height:22px;display:grid;place-items:center;filter:none;opacity:1}
+  .tb .i svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+  .book-title-link{background:none;border:0;text-align:left;padding:0;color:inherit;font:inherit;min-height:var(--tap)}
+  .resume-book{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 15px;border:1px solid var(--line);border-radius:14px;background:var(--surface);margin:14px 0}
+  .resume-book[hidden],.sheet [hidden],#resume-book[hidden],[hidden].reader-mode{display:none}
+  .resume-book b{display:block;font:600 1.15rem var(--serif)}
+  .offline-label{display:none}.offline-ready .offline-label{display:block}
+  .book-entry{margin:12px 0 0}.book-entry small{color:var(--muted);font-size:.8rem}.book-summary #b-log{background:none;border:0;text-decoration:underline;text-underline-offset:3px;color:var(--ink);font:inherit;padding:0 6px}.book-summary{display:flex;align-items:center;gap:12px;color:var(--muted)}
+  .book-more,.composer-toggle,.task-more{margin:8px 0}
+  summary{cursor:pointer;padding:10px 0;min-height:var(--tap);font-weight:600}
+  .book-tools{padding:0 12px 12px}.note:focus,.note.match,.msg.match,.item.match{outline:2px solid var(--accent);outline-offset:2px}
+  .note,.item,.dethead{scroll-margin:80px}.action-pair{display:flex;gap:8px}.action-pair>*{flex:1}
+  .sheet-bg{touch-action:auto}.sheet{overflow:auto;overscroll-behavior:contain}
+  .sheet .form-fields{overflow-y:auto;min-height:0;overscroll-behavior:contain}
+  .sheet .form-footer{flex:none;padding-top:8px;display:flex;gap:8px;align-items:center;background:var(--surface)}
+  .form-footer button{flex:1}.sheet-bg{height:var(--sheet-vh,100%);top:var(--sheet-top,0px);bottom:auto}
+  .sheet{max-height:min(90dvh,100%)}.toast{z-index:125}html.reading .toast{bottom:calc(68px + env(safe-area-inset-bottom))}.toast button{margin-left:7px;background:transparent;color:inherit;border:0;text-decoration:underline;pointer-events:auto}
+  .rdbtn{min-width:44px}.rdtop #rd-title{text-align:center}.rdmeta{flex:1}.rdmeta #rd-toc{background:none;border:0;color:var(--ink);font-weight:650;text-align:left;padding:0}
+  .rdpos{display:block;font-size:.7rem}.rdbot{padding-inline:10px}.rdbody.align-left p{text-align:start}
+  .rdsel{flex-wrap:wrap}.reader-setting{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0}
+  .reader-setting button{margin:0 2px}.chapter-current{font-weight:bold;background:var(--accent-tint)}
+  .import-row{padding:12px 0;border-bottom:1px solid var(--line)}.import-row select{width:100%}
+  ::highlight(passage){background:var(--mark);color:var(--mark-ink)}
+  .source-mark{box-shadow:inset 3px 0 var(--star);padding-inline-start:8px}
+  .task-more{display:inline-block;vertical-align:top}.task-more>summary{color:var(--muted)}
+  .task-more[open]{display:block}.task-more .act{flex-wrap:wrap}
+  .group-title{font:600 1rem var(--serif);margin:18px 0 6px}
 </style>
 
 <div class="wrap">
@@ -671,7 +699,7 @@
   <header class="topbar">
     <div class="brand">📕 Kept</div>
     <span class="topact">
-      <button class="iconbtn" id="menu-btn" aria-label="Menu">☰</button>
+      <button class="iconbtn" id="menu-btn" aria-label="Settings and account"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 6h7m5 0h6M3 12h2m5 0h11M3 18h10m5 0h3"/><circle cx="12.5" cy="6" r="2.5"/><circle cx="7.5" cy="12" r="2.5"/><circle cx="15.5" cy="18" r="2.5"/></svg></button>
     </span>
   </header>
 
@@ -715,6 +743,7 @@
   <section id="view-library">
     <h1>Your library</h1>
     <p class="sub">Your books, what you're getting from them, and the thoughts they spark.</p>
+    <div id="resume-book" class="resume-book" hidden></div>
     <div class="stats">
       <div class="stat"><div class="n" id="st-books">0</div><div class="l">Books</div></div>
       <div class="stat"><div class="n" id="st-reading">0</div><div class="l">Reading</div></div>
@@ -738,9 +767,11 @@
                role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="fr-hits">
         <div id="fr-hits" role="listbox" hidden></div>
       </div>
+      <button class="btn ghost" id="fr-import" type="button">Import EPUB or PDF</button>
       <button class="frskip" id="fr-manual" type="button">Can't find it? Add it by hand</button>
     </div>
     <div class="addrow" id="addrow"><button class="btn" id="add-toggle">＋ Add a book</button></div>
+    <input type="file" id="batch-files" accept=".epub,.pdf,application/pdf,application/epub+zip" multiple hidden>
     <div class="form" id="addbook" hidden>
       <label for="ab-title">Title</label>
       <div class="lookup">
@@ -810,12 +841,13 @@
        is where they are gathered across the whole shelf — a task is useless in the book it
        came from and useful on the morning you act on it. -->
   <section id="view-do" hidden aria-label="Do">
-    <h2 class="h1">Do</h2>
+    <h2 class="h1">To do</h2>
     <p class="sub" id="do-sub">What you decided to do about what you read.</p>
     <div class="segs" id="do-segs">
       <button data-seg="tasks" class="on">Tasks</button>
       <button data-seg="questions">Questions</button>
     </div>
+    <button class="btn ghost" id="do-new" type="button">＋ To do</button>
     <div id="do-body"></div>
   </section>
 
@@ -825,23 +857,20 @@
        else in the app uses. -->
   <div class="reader" id="reader" hidden>
     <header class="rdtop">
-      <button class="rdbtn" id="rd-close" aria-label="Close the book">‹</button>
+      <button class="rdbtn" id="rd-close" aria-label="Back to Library">‹ Library</button>
       <div class="rdtitle" id="rd-title"></div>
-      <button class="rdbtn" id="rd-smaller" aria-label="Smaller type">A－</button>
-      <button class="rdbtn" id="rd-bigger" aria-label="Larger type">A＋</button>
-      <button class="rdbtn" id="rd-toc" aria-label="Contents">☰</button>
+      <button class="rdbtn" id="rd-settings" aria-label="Reading settings">Aa</button>
     </header>
     <div class="rdscroll" id="rd-scroll">
       <article class="rdbody" id="rd-body"></article>
       <div class="rdnav">
-        <button class="btn ghost" id="rd-prev">‹ Back</button>
+        <button class="btn ghost" id="rd-prev">Previous chapter</button>
         <button class="btn ghost" id="rd-next">Next ›</button>
       </div>
     </div>
     <footer class="rdbot">
       <div class="rdmeta">
-        <span class="rdpos" id="rd-pos"></span>
-        <button class="rdkeep" id="rd-pdf-mode" type="button" hidden>Text view</button>
+        <button id="rd-toc" type="button"><span id="rd-nav-label">Chapters</span> ▴<span class="rdpos" id="rd-pos"></span></button>
       </div>
       <div class="rdactions">
         <button class="rdkeep" id="rd-task" type="button">＋ To do</button>
@@ -849,24 +878,45 @@
       </div>
       <div class="rdsel" id="rd-sel" hidden>
         <button id="rd-mean" class="alt" hidden>Meaning</button>
-        <button id="rd-save">Keep as a thought</button>
-        <button id="rd-ask" class="alt">＋ Note</button>
+        <button id="rd-save">Save quote</button>
+        <button id="rd-ask" class="alt">Add a thought</button>
       </div>
     </footer>
   </div>
 
   <nav class="tabbar" role="tablist">
-    <button class="tb on" id="tab-library" role="tab" aria-selected="true"><span class="i">📚</span>Library</button>
-    <button class="tb" id="tab-do" role="tab" aria-selected="false"><span class="i">✅</span>Do</button>
-    <button class="tb" id="tab-quiz" role="tab" aria-selected="false"><span class="i">🧠</span>Quiz</button>
-    <button class="tb" id="tab-chat" hidden role="tab" aria-selected="false"><span class="i">💬</span>Mentor</button>
+    <button class="tb on" id="tab-library" role="tab" aria-selected="true"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 4h5v16H3zM10 4h4v16h-4zM16 5l4-1 3 15-4 1z"/></svg></span>Library</button>
+    <button class="tb" id="tab-do" role="tab" aria-selected="false"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m7 12 3 3 7-7"/></svg></span>To do</button>
+    <button class="tb" id="tab-quiz" role="tab" aria-selected="false"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 5q5-2 9 2 4-4 9-2v14q-5-2-9 1-4-3-9-1zM12 7v13"/></svg></span>Quiz</button>
+    <button class="tb" id="tab-chat" hidden role="tab" aria-selected="false"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 11a9 8 0 0 1-9 8H8l-5 3 1-6a8 8 0 1 1 17-5z"/></svg></span>Mentor</button>
   </nav>
-  <div class="toast" id="toast" role="status"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </div>
 
 <script src="/library-cache.js"></script>
 <script src="/library-sync.js"></script>
+<script src="/reader-passages.js"></script>
+<script src="/book-import.js"></script>
 <script>
+function offlineMarker(){
+  return (document.cookie.match(/(?:^|; *)kept_reader=([a-f0-9]{64})(?:;|$)/)||[])[1]||"";
+}
+const offlineShell=!!window.__me?.offline;
+const startMarker=offlineMarker();
+if(offlineShell){
+  const id=startMarker&&localStorage.getItem("kept-offline:"+startMarker);
+  window.__me={offline:true,guest:!id,id:id||null,mentor:false,owner:false,can:[]};
+}else if(window.__me?.id&&startMarker&&startMarker===window.__me.offlineKey){
+  localStorage.setItem("kept-offline:"+startMarker,window.__me.id);
+}
+try{const theme=localStorage.getItem("kept-theme");if(["dark","light"].includes(theme))document.documentElement.dataset.theme=theme;}catch{}
+function verifyLocalSession(){
+  if(offlineMarker()!==startMarker){location.reload();return false;}
+  return true;
+}
+addEventListener("pageshow",verifyLocalSession);
+if(globalThis.cookieStore) cookieStore.addEventListener("change",()=>verifyLocalSession());
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)verifyLocalSession();});
 const cacheOwner=window.__me?.id || (window.Telegram?.WebApp?.initData ? String(window.Telegram.WebApp.initDataUnsafe?.user?.id || '') : '') || null;
 const libraryCache=createKeptLibraryCache({local:localStorage,session:sessionStorage,owner:cacheOwner});
 const KEY=libraryCache.key;
@@ -879,6 +929,7 @@ const initData=()=>(window.Telegram&&Telegram.WebApp&&Telegram.WebApp.initData)|
    or opened in a browser we rely on the session cookie. The server accepts either, so the
    app works the same in both places. */
 function api(path,opts){
+  if(offlineShell||!verifyLocalSession()) return Promise.resolve(new Response(null,{status:503}));
   const o=Object.assign({credentials:"same-origin"},opts||{});
   o.headers=Object.assign({},o.headers||{});
   const id=initData(); if(id) o.headers["x-telegram-init-data"]=id;
@@ -925,7 +976,7 @@ const shelfSync=createKeptLibrarySync({
   status:syncStatus, changed:()=>renderLibrary()
 });
 async function pushBooks(){
-  if(window.__me?.guest&&!initData()) return true;
+  if(offlineShell||window.__me?.guest&&!initData()) return true;
   syncing=true;
   try{
     if(!Number.isSafeInteger(state.serverRevision)) await shelfSync.load();
@@ -941,8 +992,9 @@ function flushSaves(){
   return pushBooks();
 }
 addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden") flushSaves();});
-addEventListener("online",()=>loadBooks());
+addEventListener("online",()=>{if(offlineShell) location.reload();else loadBooks();});
 async function loadBooks(){
+  if(offlineShell) return;
   await shelfSync.load();
   if(shelfSync.pending()) await shelfSync.flush();
 }
@@ -953,7 +1005,7 @@ function downloadLocalShelf(){
   document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
 document.getElementById("sync-download").onclick=downloadLocalShelf;
-const olderCopies=libraryCache.recoveries();
+const olderCopies=offlineShell?[]:libraryCache.recoveries();
 document.getElementById("legacy-recovery").hidden=!olderCopies.length;
 document.getElementById("legacy-download").onclick=()=>{
   const url=URL.createObjectURL(new Blob([JSON.stringify({exportedAt:new Date().toISOString(),copies:olderCopies},null,2)],{type:"application/json"}));
@@ -969,7 +1021,7 @@ document.getElementById("sync-cloud").onclick=async()=>{
   }catch(e){syncStatus("offline");}
 };
 const $=id=>document.getElementById(id);
-const esc=s=>(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+const esc=s=>String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
 
 /* ---- Thoughts already saved with a printed page's line breaks ----
    The photo path used to keep the wrapping of the paper it read, so thoughts already in
@@ -1011,7 +1063,125 @@ let hasFile=new Set();
 /* Which pane of the book card is showing, and which book it was chosen for. */
 let bookSeg="notes", bookSegFor=null;
 
-function toast(m){const t=$("toast");t.textContent=m;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),1900);}
+let switchMainTab;
+const trailId=crypto.randomUUID();
+const screens=[{kind:"library",scroll:0}];
+let screenIndex=0, restoringRoute=false, backInFlight=false;
+const currentScreen=()=>screens[screenIndex];
+history.replaceState({kept:trailId,index:0},"");
+history.scrollRestoration="manual";
+
+function pushScreen(next){
+  const cur=currentScreen();
+  cur.scroll=window.scrollY;
+  if(cur.kind==="book") cur.pane=bookSeg;
+  if(cur.kind==="library") cur.query=$("find").value;
+  screens.splice(screenIndex+1);
+  if(cur.kind==="sheet"&&!cur.bg?.isConnected){
+    screens[screenIndex]=next;
+    history.replaceState({kept:trailId,index:screenIndex},"");
+  }else{
+    screens.push(next);screenIndex++;
+    history.pushState({kept:trailId,index:screenIndex},"");
+  }
+}
+function goRoute(kind,id){
+  const cur=currentScreen();
+  if(restoringRoute||(cur.kind===kind&&cur.id===id)) return;
+  pushScreen({kind,id,scroll:0});
+}
+function registerSheet(bg,remove){
+  pushScreen({kind:"sheet",bg,remove});
+}
+function removeSheetEntry(entry){
+  entry.remove?.();
+  entry.remove=null;entry.bg=null;
+}
+function dismissSheet(bg){
+  const entry=screens.find(x=>x.bg===bg);
+  if(!entry) return;
+  removeSheetEntry(entry);
+  // Some flows replace one sheet with another in the same click.
+  queueMicrotask(()=>{if(currentScreen()===entry&&!bg.isConnected) goBack();});
+}
+function goBack(){
+  if(backInFlight) return;
+  if(screenIndex>0){backInFlight=true;history.back();}
+  else switchMainTab?.("library");
+}
+function readerOrigin(){
+  for(let i=screenIndex-1;i>=0;i--) if(screens[i].kind!=="sheet") return screens[i].kind;
+  return "library";
+}
+addEventListener("popstate",async event=>{
+  backInFlight=false;
+  const target=event.state;
+  if(target?.kept!==trailId||!screens[target.index]) return;
+  const previous=currentScreen();
+  if(previous.kind==="sheet") removeSheetEntry(previous);
+  screenIndex=target.index;
+  const next=currentScreen();
+  if(next.kind==="sheet"){
+    if(!next.bg?.isConnected){
+      if(target.index<screens.indexOf(previous)&&screenIndex>0) return goBack();
+      if(screenIndex+1<screens.length){history.forward();return;}
+      goBack();
+    }
+    return;
+  }
+  if(previous.kind==="sheet"){
+    const stillOpen=next.kind==="reader"?!$("reader").hidden&&rd?.id===next.id:
+      next.kind==="book"?!$("view-book").hidden&&openId===next.id:!$("view-"+next.kind)?.hidden;
+    if(stillOpen) return;
+  }
+  restoringRoute=true;
+  try{
+    if(!$("reader").hidden) rdClose();
+    if(next.kind==="reader"){
+      if(state.books.some(b=>b.id===next.id)) await rdOpen(next.id);
+      else switchMainTab("library");
+    }else if(next.kind==="book"&&state.books.some(b=>b.id===next.id)){
+      switchMainTab("library");openBook(next.id);
+      if(Number.isInteger(next.note)) revealNote(next.note);
+      if(next.pane) $("b-seg").querySelector('[data-p="'+next.pane+'"]')?.click();
+    }else{
+      switchMainTab(["do","quiz","chat"].includes(next.kind)?next.kind:"library");
+      if(next.kind==="library"){ $("find").value=next.query||""; renderFind(); }
+    }
+    if(next.kind!=="reader") window.scrollTo(0,next.scroll||0);
+  }finally{restoringRoute=false;}
+});
+function renderResume(){
+  const target=$("resume-book");
+  const id=localStorage.getItem(KEY+":last-read");
+  const book=state.books.find(b=>b.id===id&&hasFile.has(id));
+  target.hidden=!book;
+  if(!book) return;
+  target.innerHTML='<div><small>Continue reading</small><b></b></div><button class="rdkeep">Resume</button>';
+  target.querySelector("b").textContent=book.title;
+  target.querySelector("button").onclick=()=>rdOpen(id);
+}
+if(window.visualViewport){
+  const sizeSheet=()=>{
+    document.documentElement.style.setProperty("--sheet-vh",visualViewport.height+"px");
+    document.documentElement.style.setProperty("--sheet-top",visualViewport.offsetTop+"px");
+  };
+  visualViewport.addEventListener("resize",sizeSheet);visualViewport.addEventListener("scroll",sizeSheet);sizeSheet();
+}
+
+let toastTimer;
+function toast(message,action){
+  const t=$("toast");
+  t.textContent=message;
+  if(action){
+    const button=document.createElement("button");
+    button.textContent="View"; button.onclick=()=>{t.classList.remove("show"); action();};
+    t.append(button);
+  }
+  clearTimeout(toastTimer);
+  t.classList.add("show");
+  toastTimer=setTimeout(()=>{t.classList.remove("show"); t.replaceChildren();},action?4500:2300);
+}
 function stars(n){let s="";for(let i=1;i<=5;i++)s+=`<span class="${i<=n?"":"off"}">★</span>`;return s;}
 function fmtDate(ts){return new Date(ts).toLocaleDateString(undefined,{day:"numeric",month:"short"});}
 
@@ -1035,6 +1205,7 @@ function renderLibrary(){
   $("addrow").hidden=empty;
   if(empty){ $("addbook").hidden=true; }
   renderStats();
+  renderResume();
   const list=$("book-list");
   if(empty){ list.innerHTML=""; syncFind(); return; }
   const order={reading:0,want:1,finished:2};
@@ -1048,7 +1219,7 @@ function renderLibrary(){
              onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'spine ${b.status}'}))">`
         : `<span class="spine ${b.status}"></span>`}
       <div class="bmain">
-        <div class="btitle">${esc(b.title)}</div>
+        <div class="btitle"><button class="book-title-link" type="button">${esc(b.title)}</button></div>
         ${b.author?`<div class="bauthor">${esc(b.author)}</div>`:""}
         <div class="bmeta"><span class="pill ${b.status}">${STATUS[b.status]}</span>
           ${b.rating?`<span class="stars">${stars(b.rating)}</span>`:""}
@@ -1067,7 +1238,7 @@ function renderLibrary(){
      over — the thing you want from a shelf is to carry on where you stopped, in one tap. The
      card behind it still opens the book, so the button has to swallow the tap. */
   list.querySelectorAll("[data-read]").forEach(bt=>bt.onclick=ev=>{
-    ev.stopPropagation(); openId=bt.dataset.read; rdOpen(bt.dataset.read);
+    ev.stopPropagation(); rdOpen(bt.dataset.read);
   });
   list.querySelectorAll(".book").forEach(el=>el.onclick=()=>openBook(el.dataset.id));
   syncFind();
@@ -1156,10 +1327,10 @@ function renderFind(){
   box.innerHTML=`<p class="fcount">${hits.length} thought${hits.length===1?"":"s"}</p>`+
     hits.map((h,k)=>`<button class="fhit" data-k="${k}">
       <span class="ft">${markTerms(h.text,q)}</span>
-      <span class="fm">${esc(h.title)}${h.n.page?` · p.${esc(String(h.n.page))}`:""} · ${fmtDate(h.n.ts)}</span>
+      <span class="fm">${esc(h.title)}${h.n.page?` · ${h.n.pageSource==="pdf"?"PDF p.":"p."}${esc(String(h.n.page))}`:""} · ${fmtDate(h.n.ts)}</span>
     </button>`).join("");
   box.querySelectorAll("[data-k]").forEach(el=>{
-    el.onclick=()=>{ const h=hits[+el.dataset.k]; clearFind(); openBook(h.b.id); };
+    el.onclick=()=>{ const h=hits[+el.dataset.k]; openBook(h.b.id); revealNote(h.i); };
   });
 }
 function clearFind(){
@@ -1167,38 +1338,36 @@ function clearFind(){
   $("find-x").hidden=true; $("found").hidden=true; $("found").innerHTML=""; $("book-list").hidden=false;
 }
 
+function revealNote(index){
+  if(currentScreen().kind==="book") currentScreen().note=index;
+  document.querySelector('#b-seg [data-p="notes"]')?.click();
+  const row=$("notes-list")?.querySelector('[data-note-index="'+index+'"]');
+  if(row){row.classList.add("match");row.focus({preventScroll:true});row.scrollIntoView({block:"center"});}
+}
 function openBook(id){
+  if(!state.books.some(b=>b.id===id)) return;
+  const entering=$("view-book").hidden||openId!==id;
+  if(entering) goRoute("book",id);
   openId=id;
+  for(const tab of document.querySelectorAll(".tabbar .tb")){
+    const on=tab.id==="tab-library";tab.classList.toggle("on",on);tab.setAttribute("aria-selected",String(on));
+  }
+  document.documentElement.classList.remove("chatting");
   const b=state.books.find(x=>x.id===id); if(!b)return;
-  $("view-library").hidden=true; $("view-book").hidden=false;
+  for(const k of ["library","do","quiz","chat"]) $("view-"+k).hidden=true; $("view-book").hidden=false;
+  if(entering) window.scrollTo(0,0);
   const notes=(b.notes||[]).slice().reverse();
   $("view-book").innerHTML=`
-    <button class="back" id="b-back">‹ All books</button>
+    <button class="back" id="b-back">‹ Back</button>
     <div class="dethead">${esc(b.title)}</div>
     ${b.author?`<div class="bauthor" style="font-size:.95rem">${esc(b.author)}</div>`:""}
-    <div class="rate" id="b-rate" aria-label="Rating">${[1,2,3,4,5].map(i=>`<button data-r="${i}" class="${b.rating>=i?"on":""}">★</button>`).join("")}</div>
-    <div class="segs" id="b-status">${Object.keys(STATUS).map(s=>`<button data-s="${s}" class="${b.status===s?"on":""}">${STATUS[s]}</button>`).join("")}</div>
-    <div class="sec">
-      <h3>Progress</h3>
-      <div class="two" style="align-items:flex-end">
-        <div><label for="b-page">Current page</label><input id="b-page" type="number" inputmode="numeric" value="${b.page||""}" placeholder="0"></div>
-        <div><label for="b-total">Total pages</label><input id="b-total" type="number" inputmode="numeric" value="${b.total||""}" placeholder="—"></div>
-      </div>
-      <div style="margin-top:12px"><button class="btn ghost" id="b-savep">Save progress</button></div>
-    </div>
-    <!-- Reading it here. The file is picked from the phone and stays on the phone; what that
-         buys and what it costs are both said on screen rather than left to be discovered when
-         the book fails to appear on a laptop. -->
-    <div class="sec">
-      <h3>Read it here</h3>
+    <div class="book-entry">
       ${hasFile.has(b.id)
-        ? `<p class="sub" style="margin:0 0 12px">The file is on this device. Select any line while you read and it becomes a thought, with the page already filled in.</p>
-           <button class="btn" id="b-read">📖 Continue reading</button>
-           <div style="margin-top:10px"><button class="nrm" id="b-unfile">Remove the file from this device</button></div>`
-        : `<p class="sub" style="margin:0 0 12px">Open an EPUB or PDF. The file stays on this device. Save thoughts with their page number as you read.</p>
-           <button class="btn ghost" id="b-file-pick">Choose EPUB or PDF…</button>`}
+        ? '<button class="btn" id="b-read">Continue reading</button><small class="offline-label">Available offline on this device</small>'
+        : '<button class="btn" id="b-file-pick">Open EPUB or PDF</button><small>Book files stay on this device.</small>'}
       <input id="b-file" type="file" accept=".epub,application/epub+zip,.pdf,application/pdf" hidden>
     </div>
+    <div class="book-summary">${esc(STATUS[b.status]||"Reading")}${b.page?" · p."+b.page:""} <button type="button" class="nrm" id="b-log">Log page</button></div>
     <!-- The three things you write while reading, in one card you switch between rather than
          three stacked boxes you scroll past. They are the same kind of act — something you put
          down because of this book — so they belong in one place, and the switcher IS the
@@ -1212,7 +1381,7 @@ function openBook(id){
       </div>
 
       <div class="pane" id="pane-notes">
-      <p class="sub" style="margin:12px 0 6px">A thought from your reading — tag the page it came from.</p>
+      <details class="composer-toggle" id="n-compose"><summary>＋ Add thought</summary>
       <label for="n-text">Your thought</label>
       <textarea id="n-text" placeholder="What struck you? An idea, a question, a line worth keeping…"></textarea>
       <div class="caps">
@@ -1225,13 +1394,14 @@ function openBook(id){
         <div style="max-width:120px"><label for="n-page">Page</label><input id="n-page" type="number" inputmode="numeric" placeholder="e.g. 42"></div>
         <div><button class="btn" id="n-add">Add thought</button></div>
       </div>
-      <div id="notes-list" style="margin-top:12px">
+      </details><div id="notes-list" style="margin-top:12px">
         ${notes.length?notes.map((n,revIdx)=>{
           const realIdx=b.notes.length-1-revIdx;
-          return `<div class="note">
+          return `<div class="note" tabindex="-1" data-note-index="${realIdx}">
             <div class="ntop"><span>${n.page?`<span class="npage">${n.pageSource==="pdf"?"PDF p.":"p."}${esc(String(n.page))}</span>`:`<span class="ndate">no page</span>`}</span><span class="ndate">${fmtDate(n.ts)}</span></div>
             <div class="ntext">${esc(flowText(n.text))}</div>
             <div class="nact">
+              ${n.passage||n.page?'<button class="nrm" data-note-passage="'+realIdx+'">Read passage</button>':""}
               <button class="nrm nshare" data-share="${realIdx}">share</button>
               <button class="nrm" data-edit="${realIdx}">edit</button>
               <button class="nrm" data-i="${realIdx}">remove</button>
@@ -1256,6 +1426,19 @@ function openBook(id){
         <div style="margin-top:12px"><button class="btn" id="q-add">＋ Add a question</button></div>
       </div>
     </div>
+    <details class="book-more" id="b-more"><summary>Book settings and progress</summary><div class="book-tools">
+      ${hasFile.has(id)?'<button class="nrm" id="b-unfile">Remove file from this device</button>':""}
+    <div class="rate" id="b-rate" aria-label="Rating">${[1,2,3,4,5].map(i=>`<button data-r="${i}" class="${b.rating>=i?"on":""}">★</button>`).join("")}</div>
+    <div class="segs" id="b-status">${Object.keys(STATUS).map(s=>`<button data-s="${s}" class="${b.status===s?"on":""}">${STATUS[s]}</button>`).join("")}</div>
+    <div class="sec">
+      <h3>Progress</h3>
+      <div class="two" style="align-items:flex-end">
+        <div><label for="b-page">Current page</label><input id="b-page" type="number" inputmode="numeric" value="${b.page||""}" placeholder="0"></div>
+        <div><label for="b-total">Total pages</label><input id="b-total" type="number" inputmode="numeric" value="${b.total||""}" placeholder="—"></div>
+      </div>
+      <div style="margin-top:12px"><button class="btn ghost" id="b-savep">Save progress</button></div>
+    </div>
+    </div></details>
     <div class="sec">
       <h3>Knowledge exam</h3>
       ${b.exam
@@ -1322,7 +1505,9 @@ function openBook(id){
   $("t-add").onclick=()=>newTask(id,$("n-text")?.value.trim()||"",$("n-page")?.value||b.page||"");
   $("q-add").onclick=()=>newQuestion(id,$("n-text")?.value.trim()||"",$("n-page")?.value||b.page||"");
   loadReplies().then(()=>{ if(openId===id&&$("tasks-list")) drawItems(); });
-  $("b-back").onclick=()=>{openId=null;redrawBook=null;$("view-book").hidden=true;$("view-library").hidden=false;renderLibrary();};
+  $("b-back").onclick=goBack;
+  $("b-log").onclick=()=>{$("b-more").open=true;$("b-page").focus();};
+  $("notes-list").querySelectorAll("[data-note-passage]").forEach(bt=>bt.onclick=()=>openPassage(b,b.notes[Number(bt.dataset.notePassage)]));
   $("b-rate").querySelectorAll("button").forEach(bt=>bt.onclick=()=>{patch(id,{rating:+bt.dataset.r});openBook(id);});
   $("b-status").querySelectorAll("button").forEach(bt=>bt.onclick=()=>{
     const s=bt.dataset.s; const p={status:s}; if(s==="finished"&&!b.finished)p.finished=Date.now();
@@ -1349,7 +1534,8 @@ function openBook(id){
     const f=ev.target.files&&ev.target.files[0]; ev.target.value="";
     if(!f) return;
     toast("Opening the file…");
-    if(await rdAttach(id,f)){ openBook(id); rdOpen(id); }
+    const item=ev.target.pendingPassage;
+    if(await rdAttach(id,f)){ openBook(id); if(item) openPassage(b,item);else rdOpen(id); }
   };
   if($("b-read")) $("b-read").onclick=()=>rdOpen(id);
   if($("b-unfile")) $("b-unfile").onclick=async()=>{
@@ -1939,7 +2125,7 @@ function sheetDismiss(bg, close){
   sheet.addEventListener("touchstart",e=>{
     /* [data-nodismiss] marks a region that owns its own gestures — the crop frame, where
        dragging the box downward was also dragging the sheet away underneath it. */
-    if(e.touches.length!==1||e.target.closest("button,a,input,textarea,select,[data-nodismiss]")){ y0=null; return; }
+    if(!e.target.closest(".sheet-grab")||e.touches.length!==1||e.target.closest("button,a,input,textarea,select,[data-nodismiss]")){ y0=null; return; }
     y0=e.touches[0].clientY; t0=Date.now(); dy=0; dragging=false;
   },{passive:true});
 
@@ -1964,7 +2150,17 @@ function sheetDismiss(bg, close){
   sheet.addEventListener("touchend",end);
   sheet.addEventListener("touchcancel",end);
 
-  const onKey=e=>{ if(e.key==="Escape") close(); };
+  const onKey=e=>{
+    if(bg!==document.querySelector(".sheet-bg:last-of-type")) return;
+    if(e.key==="Escape"){e.preventDefault();close();return;}
+    if(e.key!=="Tab") return;
+    const items=[...sheet.querySelectorAll("button:not(:disabled),a[href],input,textarea,select,summary,[tabindex='0']")].filter(el=>el.getClientRects().length);
+    if(!items.length){e.preventDefault();sheet.focus();return;}
+    const current=document.activeElement,edge=e.shiftKey?items[0]:items.at(-1);
+    if(!sheet.contains(current)||current===edge||current===sheet){
+      e.preventDefault();(e.shiftKey?items.at(-1):items[0]).focus();
+    }
+  };
   addEventListener("keydown",onKey);
   return ()=>removeEventListener("keydown",onKey);
 }
@@ -1972,14 +2168,23 @@ function sheetDismiss(bg, close){
 /* Every sheet opens and closes the same way, so none of them can forget to unlock the
    page behind it. */
 function openSheet(html,label){
+  const opener=document.activeElement;
   const bg=document.createElement("div");
   bg.className="sheet-bg";
-  bg.innerHTML=`<div class="sheet" role="dialog" aria-modal="true" aria-label="${label}">
+  bg.innerHTML=`<div class="sheet" tabindex="-1" role="dialog" aria-modal="true" aria-label="${label}">
     <span class="sheet-grab" aria-hidden="true"></span>${html}</div>`;
   document.body.appendChild(bg);
   document.documentElement.classList.add("sheeting");
   let untrap=null;
-  const close=()=>{ if(untrap)untrap(); bg.remove(); document.documentElement.classList.remove("sheeting"); };
+  const remove=()=>{
+    if(!bg.isConnected) return;
+    if(untrap)untrap(); bg.remove();
+    document.documentElement.classList.toggle("sheeting",!!document.querySelector(".sheet-bg"));
+    if(opener?.isConnected&&!document.querySelector(".sheet-bg")) opener.focus({preventScroll:true});
+  };
+  const close=()=>dismissSheet(bg);
+  registerSheet(bg,remove);
+  bg.querySelector(".sheet").focus({preventScroll:true});
   bg.onclick=ev=>{ if(ev.target===bg) close(); };
   untrap=sheetDismiss(bg,close);
   return { bg, close };
@@ -2344,14 +2549,15 @@ function taskCard(t,b,showBook){
       <input type="text" placeholder="Add a step…" data-addstep="${t.id}" maxlength="200">
     </div>
     <div class="act">
-      <button data-done="${t.id}">${t.status==="done"?"reopen":"mark done"}</button>
+      <button data-done="${t.id}">${t.status==="done"?"Reopen":"Done"}</button>
+      ${t.passage||t.page||showBook?'<button data-source-task="'+t.id+'">Open source</button>':""}
       ${ME.mentor&&t.status!=="done"?t.status==="blocked"||t.snoozedUntil>Date.now()
         ?`<button data-reminder-action="open">Resume reminders</button>`
         :`<button data-reminder-action="snooze">Snooze 24 hours</button>
            <button data-reminder-action="blocked">Blocked</button>`:""}
-      <button data-edit-task="${t.id}">edit</button>
+      <details class="task-more"><summary>More</summary><div class="act"><button data-edit-task="${t.id}">Edit</button>
       <button data-invite="${t.id}">${t.share?"link & replies":"add a friend"}</button>
-      <button data-rm="${t.id}" data-kind="tasks">remove</button>
+      <button data-rm="${t.id}" data-kind="tasks">Remove</button></div></details>
     </div>
   </div>`;
 }
@@ -2382,7 +2588,16 @@ function questionCard(q,b,showBook){
 const cardFor=(kind,x,b,showBook)=>kind==="tasks"?taskCard(x,b,showBook):questionCard(x,b,showBook);
 
 /* ---- the Do tab ---- */
-let doSeg="tasks";
+let doSeg="tasks", waitingTimer;
+function taskGroup(t){
+  if(t.status==="done") return "Completed";
+  if(t.status==="blocked"||t.snoozedUntil>Date.now()) return "Waiting";
+  return "Ready";
+}
+function focusDoTask(id){
+  const el=[...$("do-body").querySelectorAll("[data-task]")].find(x=>decodeURIComponent(x.dataset.task)===id);
+  if(el){el.focus({preventScroll:true});el.classList.add("match");el.scrollIntoView({block:"center"});}
+}
 function renderDo(){
   $("do-sub").textContent=doSeg==="tasks"
     ? "What you decided to do about what you read."
@@ -2405,8 +2620,25 @@ function renderDo(){
            : "Nothing yet. Open a book and write down something you'd want to ask another reader."}
          <div style="margin-top:12px"><button class="btn ghost" id="do-lib">Go to my books</button></div>
        </div>`;
+  $("do-new").hidden=doSeg!=="tasks"||!state.books.length;
+  clearTimeout(waitingTimer);
+  if(doSeg==="tasks"&&rows.length){
+    const groups=["Ready","Waiting","Completed"].map(name=>{
+      const items=rows.filter(({x})=>taskGroup(x)===name);
+      return items.length?`<section><h3 class="group-title">${name} · ${items.length}</h3>${items.map(({x,b})=>taskCard(x,b,true)).join("")}</section>`:"";
+    });
+    $("do-body").innerHTML=groups.join("");
+    const next=Math.min(...rows.filter(({x})=>x.status==="open"&&x.snoozedUntil>Date.now()).map(({x})=>x.snoozedUntil));
+    if(Number.isFinite(next)) waitingTimer=setTimeout(()=>{if(!$("view-do").hidden) renderDo();},Math.min(2147483647,next-Date.now()+30));
+  }
   if($("do-lib")) $("do-lib").onclick=()=>{ $("tab-library").click(); };
 }
+$("do-new").onclick=()=>{
+  const {bg,close}=openSheet('<div class="sheet-head">Choose the source book</div><div class="sheet-scroll"></div>',"Choose the source book");
+  const list=bg.querySelector(".sheet-scroll");
+  for(const book of state.books){const btn=document.createElement("button");btn.className="pick";btn.textContent=book.title;
+    btn.onclick=()=>{close();newTask(book.id,"",book.page||"");};list.append(btn);}
+};
 $("do-segs").addEventListener("click",e=>{
   const bt=e.target.closest("button[data-seg]"); if(!bt) return;
   doSeg=bt.dataset.seg; renderDo();
@@ -2432,6 +2664,7 @@ function wireItems(root){
       touchBook(f.b); rerender();
       return;
     }
+    if(d.sourceTask){const f=itemById("tasks",d.sourceTask);if(f) openPassage(f.b,f.x);return;}
     if(d.editTask) return editTask(d.editTask);
     if(d.invite) return inviteSheet(d.invite);
     if(d.ask) return askSheet(d.ask);
@@ -2457,12 +2690,12 @@ function fieldSheet({head,note,fields,save,label,danger}){
   const { bg, close }=openSheet(`
     <div class="sheet-head">${esc(head)}</div>
     ${note?`<p class="sheet-note">${esc(note)}</p>`:""}
-    ${fields.map(f=>`<label for="f-${f.k}">${esc(f.label)}</label>
+    <div class="form-fields">${fields.map(f=>`<label for="f-${f.k}">${esc(f.label)}</label>
       ${f.big?`<textarea id="f-${f.k}" maxlength="${f.max||2000}"></textarea>`
              :`<input id="f-${f.k}" type="${f.type||"text"}" ${f.type==="number"?'inputmode="numeric"':""} maxlength="${f.max||200}">`}`).join("")}
-    <button class="btn" id="f-save" style="margin-top:14px">${esc(label||"Save")}</button>
+    </div><div class="form-footer"><button class="btn" id="f-save" style="margin-top:14px">${esc(label||"Save")}</button>
     ${danger?`<button class="btn ghost" id="f-del" style="margin-top:8px">${esc(danger)}</button>`:""}
-    <button class="btn ghost" id="f-cancel" style="margin-top:8px">Cancel</button>`, head);
+    <button class="btn ghost" id="f-cancel" style="margin-top:8px">Cancel</button></div>`, head);
   for(const f of fields){ const el=$("f-"+f.k); if(f.value!=null) el.value=f.value; if(f.placeholder) el.placeholder=f.placeholder; }
   $("f-"+fields[0].k).focus();
   const read=()=>Object.fromEntries(fields.map(f=>[f.k,$("f-"+f.k).value]));
@@ -2473,7 +2706,7 @@ function fieldSheet({head,note,fields,save,label,danger}){
 
 /* A task starts from the book, and the "why" is prefilled from the thought that caused it when
    there is one — the reason is the part that goes stale first. */
-function newTask(bookId,prefillWhy,prefillPage,pageSource){
+function newTask(bookId,prefillWhy,prefillPage,pageSource,passage){
   if(!bookOf(bookId)) return;
   fieldSheet({
     head:"What will you do about it?", label:"Add it",
@@ -2488,11 +2721,12 @@ function newTask(bookId,prefillWhy,prefillPage,pageSource){
       if(!v.title.trim()){ toast("It needs a title"); return false; }
       const b=bookOf(bookId);
       if(!b){ toast("This book is unavailable"); return false; }
-      listOf(b,"tasks").push({id:uid(),title:v.title.trim().slice(0,200),why:v.why.trim().slice(0,1000),
+      const taskId=uid();
+      listOf(b,"tasks").push({id:taskId,...(passage?{passage}:{}),title:v.title.trim().slice(0,200),why:v.why.trim().slice(0,1000),
         page:parseInt(v.page,10)||null,...(pageSource==="pdf"?{pageSource}:{}),steps:[],status:"open",due:null,partners:[],share:null,ts:Date.now(),doneAt:null});
       touchBook(b); rerender();
       step("task_added");
-      toast("Added to Do");
+      toast("Task saved",()=>{if(!$("reader").hidden) rdClose();switchMainTab("do");focusDoTask(taskId);});
     },
   });
 }
@@ -2743,7 +2977,11 @@ $("fr-manual").onclick=()=>{
   $("ab-title").focus();
 };
 
-$("add-toggle").onclick=()=>{const f=$("addbook");f.hidden=!f.hidden;if(!f.hidden)$("ab-title").focus();else hideHits();};
+$("add-toggle").onclick=()=>{
+  const {bg,close}=openSheet('<div class="sheet-head">Add a book</div><button class="btn" id="by-title">Find by title</button><button class="btn ghost" id="by-file">Import EPUB or PDF</button>',"Add a book");
+  bg.querySelector("#by-title").onclick=()=>{close();$("addbook").hidden=false;$("ab-title").focus();};
+  bg.querySelector("#by-file").onclick=()=>{close();$("batch-files").click();};
+};
 $("ab-save").onclick=()=>{
   const title=$("ab-title").value.trim(); if(!title){toast("A title, at least");return;}
   const total=parseInt($("ab-total").value,10);
@@ -2759,6 +2997,7 @@ function flipTheme(){
   const cur=document.documentElement.getAttribute("data-theme");
   const next=cur==="dark"?"light":cur==="light"?"dark":(matchMedia("(prefers-color-scheme: dark)").matches?"light":"dark");
   document.documentElement.setAttribute("data-theme",next);
+  try{localStorage.setItem("kept-theme",next);}catch{}
   return next;
 }
 
@@ -3200,7 +3439,7 @@ $("install-yes").onclick=async()=>{
       <li>Tap <b>Add</b> — Kept opens like any other app</li>
     </ol>
     <button class="btn ghost" id="ios-x" style="margin-top:14px">Got it</button>`,"Add to your phone");
-  $("ios-x").onclick=()=>document.querySelector(".sheet-bg").remove()||document.documentElement.classList.remove("sheeting");
+  $("ios-x").onclick=()=>dismissSheet($("ios-x").closest(".sheet-bg"));
 };
 window.addEventListener("appinstalled",stopAsking);
 
@@ -3209,6 +3448,11 @@ loadBooks();
 step("opened");
 /* A guest gets the app, plus one honest line about the only thing they're missing. */
 if(GUEST) $("guestbar").hidden=false;
+if(offlineShell){
+  $("guestbar").hidden=false;
+  $("guestbar").querySelector("span").textContent="Offline reading · changes are saved on this device.";
+  $("guest-signin").style.display="none";
+}
 
 /* Google will not sign a reader in inside Telegram's embedded browser. Opening the sign-in
    page through the Mini App API hands it to the device browser; everywhere else this remains
@@ -3226,7 +3470,7 @@ $("guest-signin").addEventListener("click",function(e){
    Matching is deliberately forgiving: this tests whether the BOOK is still attached to the
    idea, not whether you can spell the subtitle. */
 const norm=s=>String(s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"")
-  .replace(/[^a-z0-9\s]/g," ").replace(/\b(the|a|an)\b/g," ").replace(/\s+/g," ").trim();
+  .replace(/[^\p{L}\p{N}\p{M}\s]/gu," ").replace(/\b(the|a|an)\b/g," ").replace(/\s+/g," ").trim();
 
 function editDistance(a,b){
   if(a===b) return 0;
@@ -3253,7 +3497,7 @@ let quiz={asked:[],results:[],current:null};
 function quizPool(){
   const out=[];
   for(const b of state.books) for(const [i,n] of (b.notes||[]).entries())
-    if(n.text&&n.text.trim().length>15) out.push({book:b,note:n,key:b.id+":"+i});
+    if(n.text&&n.text.trim().length>0) out.push({book:b,note:n,key:b.id+":"+i});
   return out;
 }
 function ago(ts){
@@ -3281,13 +3525,28 @@ function pickWeighted(list){
   return list[list.length-1];
 }
 
+let quizPoolKey="";
+function currentQuizPoolKey(){
+  return JSON.stringify(quizPool().map(x=>[x.key,x.note.ts,x.note.text,x.book.title]));
+}
 function startQuiz(){
+  quizPoolKey=currentQuizPoolKey();
   quiz={asked:[],results:[],current:null};
   $("quiz-h").textContent="Where did this come from?";
   $("quiz-sub").textContent="One of your own thoughts. Name the book it came out of.";
   nextQuestion();
 }
 
+function singleBookRecall(pool){
+  const fresh=pool.filter(x=>!quiz.asked.includes(x.key));
+  if(!fresh.length){$("quiz-body").innerHTML='<p class="qempty">Every saved thought reviewed.</p><button class="btn" id="recall-again">Review again</button>'; $("recall-again").onclick=startQuiz;return;}
+  const pick=pickWeighted(fresh);quiz.asked.push(pick.key);
+  $("quiz-h").textContent="Recall an idea";$("quiz-sub").textContent=pick.book.title;
+  const cue=pick.note.page?"page "+pick.note.page:"this book";
+  $("quiz-body").innerHTML='<div class="qcard"><p>What idea did you keep from '+cue+'? How could you use it?</p><p id="recalled" hidden></p></div><button class="btn" id="recall-action">Reveal my thought</button>';
+  const answer=$("recalled"),btn=$("recall-action"); answer.textContent=pick.note.text;
+  btn.onclick=()=>{if(!answer.hidden){nextQuestion();return;}answer.hidden=false;btn.textContent="Next thought";};
+}
 function quizStats(){
   const pool=quizPool();
   const books=[...new Set(pool.map(p=>p.book.id))];
@@ -3303,9 +3562,10 @@ function nextQuestion(){
 
   // Two books with one thought each is already a real question. The only thing that isn't
   // is a single book, where the answer is the only book you own.
+  if(books===1){ singleBookRecall(pool); return; }
   if(books<2){
     body.innerHTML=`<div class="qempty"><b>Not enough to play with yet</b>
-      Save a thought against at least two books and this becomes the useful half of Kept:
+      Save a thought in a book and this becomes the useful half of Kept:
       your own words come back weeks later, and you say where they came from.
       <div style="margin-top:16px"><button class="btn ghost" id="q-lib">Go to your library</button></div></div>`;
     $("q-lib").onclick=()=>{ $("tab-library").click(); };
@@ -3343,7 +3603,9 @@ function nextQuestion(){
   function check(){
     const guess=input.value.trim();
     if(!guess){ toast("Have a go — the guessing is the point"); return; }
-    const b=quiz.current.book, ok=titleMatches(guess,b.title);
+    const b=bookOf(quiz.current.book.id);
+    if(!b){startQuiz();return;}
+    const ok=titleMatches(guess,b.title);
     quiz.results.push({ok,bookId:b.id,title:b.title});
     // Remember it: which books are fading is the signal this whole product exists to give,
     // and a score that dies when you leave the tab tells nobody anything.
@@ -3405,7 +3667,7 @@ function endRound(){
 /* ---- The mentor, in the app ---- */
 (function(){
   const log=$("chat-log"), input=$("chat-input"), send=$("chat-send");
-  let historyRequest=null, busy=false, updatingTask=false;
+  let historyRequest=null, busy=false, updatingTask=false, checkTarget=null;
 
   function bubble(role,text,link){
     const d=document.createElement("div");
@@ -3488,7 +3750,8 @@ function endRound(){
     if(historyRequest||busy||updatingTask) return historyRequest;
     historyRequest=(async()=>{
       try{
-        const [r]=await Promise.all([api("/api/chat"),loadBooks()]);
+        const wanted=checkTarget;
+        const [r]=await Promise.all([api("/api/chat"+(wanted?"?check="+encodeURIComponent(wanted):"")),loadBooks()]);
         if(!r.ok){ log.innerHTML='<div class="chat-empty">Sign in to talk with your mentor.</div>'; return; }
         const {messages}=await r.json();
         if(busy) return;
@@ -3497,7 +3760,16 @@ function endRound(){
           return;
         }
         log.innerHTML="";
-        messages.forEach(m=>bubble(m.role==="user"?"user":"coach",m.text,m.checkIn?.task));
+        let linked;
+        for(const m of messages){
+          const el=bubble(m.role==="user"?"user":"coach",m.text,m.checkIn?.task);
+          if(wanted&&m.checkIn?.id===wanted) linked=el;
+        }
+        if(wanted&&checkTarget===wanted){
+          checkTarget=null;
+          if(linked){linked.tabIndex=-1;linked.classList.add("match");linked.focus({preventScroll:true});linked.scrollIntoView({block:"center"});}
+          else toast("This check-in is unavailable in this account.");
+        }
       }catch{ toast("Couldn't load Mentor messages."); }
       finally{ historyRequest=null; }
     })();
@@ -3534,6 +3806,8 @@ function endRound(){
      rubber-band underneath. Remember where they were and put them back. */
   let parkedScroll=0;
   function tab(which){
+    goRoute(which);
+    openId=null; $("view-book").hidden=true;
     const isChat=which==="chat", isQuiz=which==="quiz", isLib=which==="library", isDo=which==="do";
     [['tab-library',isLib],['tab-do',isDo],['tab-quiz',isQuiz],['tab-chat',isChat]].forEach(([id,on])=>{
       $(id).classList.toggle("on",on); $(id).setAttribute("aria-selected",String(on));
@@ -3563,19 +3837,23 @@ function endRound(){
     }else{
       const leavingChat=document.documentElement.classList.contains("chatting");
       document.documentElement.classList.remove("chatting");
-      if(isQuiz) startQuiz();
+      if(isQuiz && (!$("quiz-body").childElementCount || quizPoolKey!==currentQuizPoolKey())) startQuiz();
       else if(openId===null) renderLibrary();
       if(leavingChat) window.scrollTo(0,parkedScroll);
       else window.scrollTo(0,0);
     }
   }
+  switchMainTab=tab;
   if(ME.mentor){
     $("tab-chat").hidden=false;
     $("tab-chat").onclick=()=>tab("chat");
     const openMentorLink=()=>{
-      if(location.hash==="#mentor"){
+      const match=/^#mentor(?:\/([a-f0-9-]{36}))?$/.exec(location.hash);
+      if(match){
+        checkTarget=match[1]||null;
         history.replaceState(history.state,"",location.pathname+location.search);
         if($("view-chat").hidden) tab("chat");
+        else if(historyRequest) historyRequest.then(()=>{if(checkTarget)loadHistory();});
         else loadHistory();
       }
     };
@@ -3703,7 +3981,7 @@ if(GUEST){
    No new dependency. An EPUB is a ZIP of XHTML, and the platform can now open both:
    DecompressionStream('deflate-raw') for the archive, DOMParser for the contents. */
 
-const RD_KEY = 'kept-reader-v1';           // per-book position + type size, this device
+const RD_KEY = KEY+":reader";           // per-book position + type size, this device
 const RD_DB = 'kept-books';
 
 /* ---- Where the book itself lives ---- */
@@ -3725,16 +4003,41 @@ function idbDo(mode, fn) {
     tx.onabort = () => { db.close(); rej(tx.error || new Error('File storage failed')); };
   }));
 }
-const fileGet = (id) => idbDo('readonly', (st) => st.get('b:' + id));
-const filePut = (id, val) => idbDo('readwrite', (st) => st.put(val, 'b:' + id));
-const fileDel = (id) => idbDo('readwrite', (st) => st.delete('b:' + id));
-const fileKeys = () => idbDo('readonly', (st) => st.getAllKeys());
-
-async function refreshHasFile() {
-  try {
-    const keys = await fileKeys();
-    hasFile = new Set((keys || []).map((k) => String(k).slice(2)));
-  } catch (e) { hasFile = new Set(); }
+const filePrefix="book:"+KEY+":";
+const fileGet = id => idbDo("readonly",st=>st.get(filePrefix+id));
+const filePut = (id,val) => idbDo("readwrite",st=>st.add(val,filePrefix+id));
+const fileDel = id => idbDo("readwrite",st=>st.delete(filePrefix+id));
+const fileKeys = () => idbDo("readonly",st=>st.getAllKeys());
+async function refreshHasFile(){
+  try{
+    const keys=await fileKeys();
+    const prefix="reading-journal-v2:";
+    const owners=new Map();
+    for(let i=0;i<localStorage.length;i++){
+      const k=localStorage.key(i);
+      if(!k?.startsWith(prefix)) continue;
+      let v;try{v=JSON.parse(localStorage.getItem(k));}catch{continue;}
+      if(!Array.isArray(v?.books)) continue;
+      const owner=v.claimedBy||v.owner;
+      const ownerKey=owner?prefix+"user:"+encodeURIComponent(owner):prefix+"guest";
+      if(k!==ownerKey&&k!==prefix+"guest") continue;
+      for(const b of v.books){
+        if(!owners.has(b.id)) owners.set(b.id,new Set());
+        owners.get(b.id).add(ownerKey);
+      }
+    }
+    for(const b of state.books){
+      const legacy="b:"+b.id,guestFile="book:"+prefix+"guest:"+b.id;
+      const guestClaim=libraryCache.initial.owner&&JSON.parse(localStorage.getItem(prefix+"guest")||"null")?.claimedBy===cacheOwner;
+      const from=keys.includes(legacy)&&owners.get(b.id)?.size===1&&owners.get(b.id).has(KEY)?legacy:
+        (guestClaim&&keys.includes(guestFile)&&owners.get(b.id)?.size===1?guestFile:null);
+      if(!from||keys.includes(filePrefix+b.id))continue;
+      await idbDo("readwrite",st=>{
+        const get=st.get(from); get.onsuccess=()=>{if(get.result){st.put(get.result,filePrefix+b.id);st.delete(from);}};return get;
+      });
+    }
+    hasFile=new Set((await fileKeys()).filter(k=>String(k).startsWith(filePrefix)).map(k=>k.slice(filePrefix.length)));
+  }catch{hasFile=new Set();}
 }
 
 /* ---- ZIP ----
@@ -3890,12 +4193,18 @@ const pdfReader = () => import('/pdf-reader.mjs');
 
 function clearReaderPosition(id){
   const prefs=rdPrefs();
-  for(const key of ['pos:', 'len:', 'pdf-pos:']) delete prefs[key+id];
+  for(const key of ['pos:', 'len:', 'pdf-pos:', 'file:']) delete prefs[key+id];
   rdSavePrefs(prefs);
 }
 
 function rdPrefs() {
-  try { return JSON.parse(localStorage.getItem(RD_KEY) || '{}'); } catch (e) { return {}; }
+  try {
+    const own=localStorage.getItem(RD_KEY);
+    if(own) return JSON.parse(own);
+    const old=JSON.parse(localStorage.getItem("kept-reader-v1")||"{}"), prefs={size:old.size||18};
+    for(const b of state.books) for(const prefix of ["pos:","len:","pdf-pos:"]) if(old[prefix+b.id]) prefs[prefix+b.id]=old[prefix+b.id];
+    return prefs;
+  } catch { return {}; }
 }
 function rdSavePrefs(p) {
   try { localStorage.setItem(RD_KEY, JSON.stringify(p)); } catch (e) {}
@@ -3992,7 +4301,11 @@ async function rdShow(idx, anchor) {
   (rd.blobs || []).forEach((u) => URL.revokeObjectURL(u));
   rd.blobs = [];
 
-  const txt = await rd.epub.zip.text(rd.epub.spine[rd.idx].path);
+  const session=rd, idxNow=rd.idx, job=(rd.renderJob||0)+1;
+  rd.renderJob=job;
+  const valid=()=>rd===session&&session.renderJob===job;
+  const txt = await rd.epub.zip.text(rd.epub.spine[idxNow].path);
+  if(!valid()) return;
   const doc = new DOMParser().parseFromString(txt || '', 'application/xhtml+xml');
   /* A malformed chapter parses to a <parsererror> document rather than throwing. Rendering it
      shows the reader a wall of XML diagnostics where their book should be. */
@@ -4012,6 +4325,7 @@ async function rdShow(idx, anchor) {
     const p = zipPath(chapBase, href);
     try {
       const bytes = p && await rd.epub.zip.bytes(p);
+      if(!valid()) return;
       if (!bytes) { im.remove(); continue; }
       const ext = (p.split('.').pop() || '').toLowerCase();
       const mime = ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif'
@@ -4026,6 +4340,7 @@ async function rdShow(idx, anchor) {
     } catch (e) { im.remove(); }
   }
 
+  if(!valid()) return;
   body.innerHTML = '';
   [...src.childNodes].forEach((n) => body.appendChild(document.importNode(n, true)));
 
@@ -4060,13 +4375,9 @@ async function rdShowPdf(idx){
   const current=()=>rd===session&&session.renderJob===job;
   const before=session.idx;
   session.idx=Math.max(0,Math.min(session.spineLen-1,idx));
-  const body=$('rd-body'), scroll=$('rd-scroll'), mode=$('rd-pdf-mode');
+  const body=$('rd-body'), scroll=$('rd-scroll');
   body.classList.toggle('pdf-original',!session.textMode);
   body.classList.toggle('pdf-text',session.textMode);
-  mode.textContent=session.textMode?'Original page':'Text view';
-  $('rd-smaller').ariaLabel=session.textMode?'Smaller type':'Zoom out';
-  $('rd-bigger').ariaLabel=session.textMode?'Larger type':'Zoom in';
-  mode.disabled=true;
   $('rd-prev').disabled=$('rd-next').disabled=true;
   body.innerHTML='<p class="rdwait">Opening page…</p>';
   try{
@@ -4099,7 +4410,6 @@ async function rdShowPdf(idx){
     return false;
   }finally{
     if(current()){
-      mode.disabled=false;
       $('rd-prev').disabled=session.idx===0;
       $('rd-next').disabled=session.idx===session.spineLen-1;
     }
@@ -4186,7 +4496,7 @@ async function rdMeaning(term) {
       + `<p class="wd-mean">${esc(d.meaning)}</p>`
       + (d.translation ? `<p class="wd-tr">${esc(d.translation)}</p>` : '')
       + (d.example ? `<p class="wd-eg">${esc(d.example)}</p>` : '')
-      + '<div class="wd-acts"><button class="btn ghost" id="wd-keep">Keep as a thought</button></div>'
+      + '<div class="wd-acts"><button class="btn ghost" id="wd-keep">Save quote</button></div>'
       + '<p class="wd-fine">Only this word and the sentence around it were sent. The book file stays on your phone.</p>';
     bg.querySelector('#wd-keep').onclick = () => {
       const bits = [d.word || term, d.phonetic, d.say].filter(Boolean).join(' · ');
@@ -4216,11 +4526,11 @@ async function rdMeaning(term) {
       : "Couldn't look that one up. Check your connection and try again.";
   }
 }
-function rdKeep(text, page) {
+function rdKeep(text, page, passage=readerPassage()) {
   const b = state.books.find((x) => x.id === rd.id);
   if (!b) return;
   b.notes = b.notes || [];
-  b.notes.push({ text, page: page == null ? null : page, ts: Date.now(), ...(rd.pdf ? {pageSource:'pdf'} : {}) });
+  b.notes.push({ text, page: page == null ? null : page, ts: Date.now(), passage, ...(rd.pdf ? {pageSource:'pdf'} : {}) });
   b.updated = Date.now();
   save();
   step('thought_saved');
@@ -4234,25 +4544,30 @@ async function rdOpen(id) {
   const buf = await fileGet(id).catch(() => null);
   if (opening!==readerOpening) return;
   if (!buf) { toast('No file on this device'); return; }
+  const fileKey=await fileFingerprint(buf);
+  if(opening!==readerOpening) return;
+  goRoute("reader",id);
+  const from={library:"Library",book:"Book",do:"To do",quiz:"Quiz",chat:"Mentor"}[readerOrigin()]||"Library";
+  $("rd-close").textContent="‹ "+from; $("rd-close").ariaLabel="Back to "+from;
+  localStorage.setItem(KEY+":last-read",id);
+  const opts=rdPrefs();
+  $("rd-body").classList.toggle("align-left",opts.align==="left");
   $('reader').hidden = false;
   document.documentElement.classList.add('reading');
   $('rd-title').textContent = book.title || 'Reading';
   $('rd-body').innerHTML = '<p class="rdwait">Opening…</p>';
   $('rd-body').classList.remove('pdf-original','pdf-text');
-  $('rd-pdf-mode').hidden=true;
-  $('rd-toc').ariaLabel='Contents';
-  $('rd-smaller').ariaLabel='Smaller type';
-  $('rd-bigger').ariaLabel='Larger type';
+  globalThis.CSS?.highlights?.delete('passage');
+  $('rd-nav-label').textContent='Chapters'; $('rd-prev').textContent='Previous chapter'; $('rd-next').textContent='Next chapter';
   try {
     if(isPdfFile(buf)){
       const reader=await pdfReader();
       const pdf=await reader.openPdf(buf);
       if(opening!==readerOpening){ await pdf.destroy(); return; }
       const prefs=rdPrefs(), at=prefs['pdf-pos:'+id];
-      rd={id,book,pdf,reader,spineLen:pdf.numPages,idx:0,textMode:at?.text===true,zoom:Math.max(1,Math.min(3,Number(at?.zoom)||1)),restoring:true};
+      rd={id,book,fileKey,pdf,reader,spineLen:pdf.numPages,idx:0,textMode:at?.text===true,zoom:Math.max(1,Math.min(3,Number(at?.zoom)||1)),restoring:true};
       $('rd-body').lang='';
-      $('rd-pdf-mode').hidden=false;
-      $('rd-toc').ariaLabel='Go to PDF page';
+      $('rd-nav-label').textContent='Pages'; $('rd-prev').textContent='Previous page'; $('rd-next').textContent='Next page';
       rdApplySize(prefs.size||18);
       const session=rd;
       const ok=await rdShow(at?.idx||0);
@@ -4267,7 +4582,7 @@ async function rdOpen(id) {
     const lens = await chapterLengths(id, epub);
     if(opening!==readerOpening) return;
     rd = {
-      id, book, epub, lens,
+      id, book, fileKey, epub, lens,
       spineLen: epub.spine.length,
       chars: lens.reduce((a, b2) => a + b2, 0) || 1,
       idx: 0, blobs: [], restoring: true,
@@ -4295,6 +4610,7 @@ async function rdOpen(id) {
     const firstReal = Math.max(0, lens.findIndex((n) => n >= 2500));
     const from = Number(book.page) > 1 ? rdLocate(Number(book.page)) : null;
     await rdShow(at ? at.idx : (from ? from.idx : firstReal));
+    if(opening!==readerOpening) return;
     const sc = $('rd-scroll');
     if (at && at.top) sc.scrollTop = at.top;
     else if (from) sc.scrollTop = Math.round(from.frac * Math.max(0, sc.scrollHeight - sc.clientHeight));
@@ -4317,7 +4633,31 @@ function rdClose() {
   $('reader').hidden = true;
   $('rd-sel').hidden = true;
   document.documentElement.classList.remove('reading');
-  if (openId) openBook(openId); else renderLibrary();
+  renderLibrary();
+}
+function readingSettings(){
+  if(!rd) return;
+  const session=rd;
+  const {bg}=openSheet('<div class="sheet-head">Reading settings</div><div class="reader-setting"><b id="rd-scale"></b><span><button class="rdkeep" id="rd-smaller">−</button><button class="rdkeep" id="rd-bigger">＋</button></span></div><div class="reader-setting"><label for="rd-align">Alignment</label><select id="rd-align"><option value="justify">Justified</option><option value="left">Align left</option></select></div><div class="reader-setting"><b>Appearance</b><button class="rdkeep" id="rd-theme"></button></div><button class="rdkeep" id="rd-pdf-mode" hidden></button><button class="btn ghost" id="rd-settings-done">Done</button>',"Reading settings");
+  const paint=()=>{
+    const zoom=session.pdf&&!session.textMode;
+    $("rd-scale").textContent=zoom?"Zoom · "+Math.round(session.zoom*100)+"%":"Text size · "+(rdPrefs().size||18);
+    $("rd-smaller").ariaLabel=zoom?"Zoom out":"Smaller type";$("rd-bigger").ariaLabel=zoom?"Zoom in":"Larger type";
+    $("rd-align").value=rdPrefs().align||"justify";$("rd-align").parentElement.hidden=!!session.pdf;
+    $("rd-pdf-mode").hidden=!session.pdf;$("rd-pdf-mode").textContent=session.textMode?"Original page":"Text view";
+    $("rd-theme").textContent=(document.documentElement.dataset.theme||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light"))==="dark"?"Use light theme":"Use dark theme";
+  };
+  const scale=dir=>{
+    if(rd!==session) return;
+    if(session.pdf&&!session.textMode){session.zoom=Math.max(1,Math.min(3,session.zoom+dir*.25));rdShow(session.idx);}
+    else rdApplySize((rdPrefs().size||18)+dir);
+    paint();
+  };
+  $("rd-smaller").onclick=()=>scale(-1);$("rd-bigger").onclick=()=>scale(1);
+  $("rd-theme").onclick=()=>{flipTheme();paint();};
+  $("rd-align").onchange=ev=>{const p=rdPrefs();p.align=ev.target.value;rdSavePrefs(p);$("rd-body").classList.toggle("align-left",p.align==="left");};
+  $("rd-pdf-mode").onclick=()=>{if(rd===session){session.textMode=!session.textMode;rdShow(session.idx);paint();}};
+  $("rd-settings-done").onclick=()=>dismissSheet(bg);paint();
 }
 function rdApplySize(px) {
   const n = Math.max(14, Math.min(28, Number(px) || 18));
@@ -4357,6 +4697,7 @@ async function rdAttachBuffer(id, buf) {
     }
     await filePut(id, buf);
     clearReaderPosition(id);
+    const prefs=rdPrefs();prefs["file:"+id]=await fileFingerprint(buf);rdSavePrefs(prefs);
     hasFile.add(id);
     /* A book added by search already knows its title, author and page count, and those are
        better than the file's own metadata — Open Library knows the paperback is 303 pages and
@@ -4371,7 +4712,7 @@ async function rdAttachBuffer(id, buf) {
     step('book_file_added');
     return true;
   } catch (e) {
-    toast(e.message || 'Could not read that file');
+    toast(e.name==="ConstraintError"?"This book already has a file on this device.":e.message || 'Could not read that file');
     return false;
   }
 }
@@ -4379,12 +4720,15 @@ async function rdAttachBuffer(id, buf) {
 /* ---- Table of contents ---- */
 async function rdToc() {
   if (!rd) return;
+  const tocSession=rd;
   if(rd.pdf){
     const session=rd;
     const {bg,close}=openSheet(
       '<div class="sheet-head">Go to PDF page</div><form id="pdf-jump"><label for="pdf-page">Page number</label>'
       + `<input id="pdf-page" type="number" inputmode="numeric" min="1" max="${rd.spineLen}" value="${rd.idx+1}" required>`
       + '<button class="btn" type="submit">Go to page</button></form>','Go to PDF page');
+    addBookSearch(bg,session,close);
+    addPdfOutline(bg,session,close);
     bg.querySelector('#pdf-jump').onsubmit=(event)=>{
       event.preventDefault();
       const page=bg.querySelector('#pdf-page').valueAsNumber;
@@ -4422,30 +4766,27 @@ async function rdToc() {
   } catch (e) { items = []; }
   if (!items.length) items = rd.epub.spine.map((s, i) => ({ label: 'Section ' + (i + 1), at: i, hash: '' }));
 
+  if(rd!==tocSession) return;
   const { bg, close } = openSheet(
-    '<div class="sheet-head">Contents</div><div class="sheet-scroll" id="toc-list">'
+    '<div class="sheet-head">Chapters</div><div class="sheet-scroll" id="toc-list">'
     + items.map((it, i) => `<button class="pick toc" data-at="${it.at}" data-hash="${esc(it.hash)}"><span class="pt">${esc(it.label)}</span></button>`).join('')
     + '</div>', 'Contents');
+  addBookSearch(bg,rd,close);
   bg.querySelectorAll('.toc').forEach((bt) => {
+    if(+bt.dataset.at===rd.idx){bt.classList.add('chapter-current');bt.setAttribute('aria-current','location');}
     bt.onclick = () => { close(); rdShow(+bt.dataset.at, bt.dataset.hash); };
   });
 }
 
 /* ---- Wiring ---- */
 function rdWire() {
-  $('rd-close').onclick = rdClose;
+  $('rd-close').onclick = goBack;
   $('rd-toc').onclick = rdToc;
-  $('rd-pdf-mode').onclick = () => { if(rd?.pdf){ rd.textMode=!rd.textMode; rdShow(rd.idx); } };
-  $('rd-prev').onclick = () => { if(rd) rdShow(rd.idx - 1); };
-  $('rd-next').onclick = () => { if(rd) rdShow(rd.idx + 1); };
-  const sizeBy=(direction)=>{
-    if(rd?.pdf&&!rd.textMode){
-      const zoom=Math.max(1,Math.min(3,rd.zoom+direction*0.25));
-      if(zoom!==rd.zoom){ rd.zoom=zoom; rdShow(rd.idx); }
-    }else rdApplySize((rdPrefs().size||18)+direction);
-  };
-  $('rd-smaller').onclick=()=>sizeBy(-1);
-  $('rd-bigger').onclick=()=>sizeBy(1);
+  $('rd-prev').onclick=()=>{if(rd) rdShow(rd.idx-1);};
+  $('rd-next').onclick=()=>{if(rd) rdShow(rd.idx+1);};
+  $('rd-settings').onclick=readingSettings;
+  $('fr-import').onclick=()=>$('batch-files').click();
+  $('batch-files').onchange=ev=>{const files=Array.from(ev.target.files);ev.target.value='';importBooks(files);};
 
   /* Position is written on a settle, not on every scroll event: a phone fires those by the
      hundred and each one wrote to localStorage and queued a sync. */
@@ -4467,9 +4808,10 @@ function rdWire() {
   $('rd-ask').onclick = () => {
     const text = rdSelection();
     if (!text) return;
+    const selectedPassage=readerPassage();
     window.getSelection().removeAllRanges();
     $('rd-sel').hidden = true;
-    rdNoteSheet(text);
+    rdNoteSheet(text,selectedPassage);
   };
   $('rd-mean').onclick = () => {
     const text = rdSelection();
@@ -4481,7 +4823,7 @@ function rdWire() {
     rdMeaning(text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '') || text);
   };
   $('rd-task').onclick = () => {
-    if(rd&&!rd.restoring) newTask(rd.id,rdSelection(),rdPage(),rd.pdf?'pdf':undefined);
+    if(rd&&!rd.restoring) newTask(rd.id,rdSelection(),rdPage(),rd.pdf?'pdf':undefined,readerPassage());
   };
   $('rd-note').onclick = () => rdNoteSheet('');
 }
@@ -4489,7 +4831,7 @@ function rdWire() {
 /* Writing a thought without leaving the page — the same act as the Thoughts pane, at the
    moment it actually occurs. The page is filled in and editable: the mapping is good to a page
    or so, and the reader with the paperback open knows better than we do. */
-function rdNoteSheet(seed) {
+function rdNoteSheet(seed,passage=readerPassage()) {
   const page = rdPage();
   const { bg, close } = openSheet(
     '<div class="sheet-head">Keep a thought</div>'
@@ -4507,7 +4849,7 @@ function rdNoteSheet(seed) {
     const text = ta.value.trim();
     if (!text) { toast('Write a thought first'); return; }
     const p = parseInt(bg.querySelector('#rn-page').value, 10);
-    rdKeep(text, isNaN(p) ? null : p);
+    rdKeep(text, isNaN(p) ? null : p,passage);
     close();
   };
 }
@@ -4520,46 +4862,20 @@ function rdNoteSheet(seed) {
    Collected and DELETED before anything else can fail, so a file that turns out not to be a
    readable EPUB cannot sit in storage re-prompting on every single load. */
 async function takeIncoming() {
-  let inc = null;
-  try { inc = await idbDo('readonly', (st) => st.get('incoming')); } catch (e) { return; }
-  if (!inc || !inc.buf) return;
-  try { await idbDo('readwrite', (st) => st.delete('incoming')); } catch (e) {}
-
-  const name = String(inc.name || 'book file').replace(/\.(?:epub|pdf)$/i, '');
-  /* Offer the books that do not already have a file, best guess first. Somebody sharing
-     "Deep Work - C Newport.epub" almost always means the Deep Work already on their shelf, and
-     making them find it in a list is the kind of small tax that stops people bothering. */
-  const words = foldText(name).split(/[^a-z0-9]+/).filter((w) => w.length > 3);
-  const score = (b) => {
-    const hay = foldText((b.title || '') + ' ' + (b.author || ''));
-    return words.filter((w) => hay.includes(w)).length;
-  };
-  const cands = state.books.filter((b) => !hasFile.has(b.id))
-    .map((b) => ({ b, s: score(b) })).sort((x, y) => y.s - x.s);
-
-  const { bg, close } = openSheet(
-    '<div class="sheet-head">Add this book</div>'
-    + '<p class="sheet-note">' + esc(inc.name || 'book file') + ' — which book on your shelf is it? It stays on this phone.</p>'
-    + '<div class="sheet-scroll">'
-    + cands.map((c) => `<button class="pick inc" data-id="${c.b.id}"><span class="pt">${esc(c.b.title)}${c.b.author ? `<span class="dim"> — ${esc(c.b.author)}</span>` : ''}</span></button>`).join('')
-    + `<button class="pick inc" data-id=""><span class="pt">＋ Add "${esc(name)}" as a new book</span></button>`
-    + '</div>', 'Add this book');
-
-  bg.querySelectorAll('.inc').forEach((bt) => bt.onclick = async () => {
-    bt.disabled = true;
-    let id = bt.dataset.id;
-    if (!id) {
-      /* A new shelf entry with no page count. The reader falls back to counting characters,
-         which is why total is allowed to stay null rather than being guessed at. */
-      id = uid();
-      state.books.push({ id, title: name.slice(0, 300), author: '', total: null, page: 0,
-        status: 'reading', rating: 0, notes: [], started: Date.now(), updated: Date.now() });
-      step('book_added');
-      save();
-    }
-    close();
-    if (await rdAttachBuffer(id, inc.buf)) { openId = id; renderStats(); renderLibrary(); rdOpen(id); }
-  });
+  const token=new URLSearchParams(location.search).get("shared");
+  if(token==="1"){toast("Share the book again to import it in this account.");return;}
+  if(!token||!/^[a-f0-9-]{36}$/.test(token)) return;
+  const key="incoming:"+token;
+  let inc;
+  try{
+    inc=await idbDo("readonly",st=>st.get(key));
+    await idbDo("readwrite",st=>st.delete(key));
+  }catch{return;}
+  if(inc?.buf){
+    if((inc.scope||"")===offlineMarker()) importBooks([new File([inc.buf],inc.name||"shared.epub")]);
+    else toast("Choose the file again from Library to import to this account.");
+  }
+  history.replaceState(history.state,"",location.pathname+location.hash);
 }
 
 /* Started here, at the very END of the script, and not up with the other boot calls. Both of
@@ -4570,8 +4886,30 @@ async function takeIncoming() {
    is unavailable the promise rejects, we keep the empty set, and the cost is the shortcut
    button — never the shelf. */
 rdWire();
+if(!offlineShell&&"serviceWorker" in navigator){
+  const confirmOffline=worker=>{
+    if(!worker) return;
+    const channel=new MessageChannel();
+    const timeout=setTimeout(()=>channel.port1.close(),5000);
+    channel.port1.onmessage=event=>{
+      clearTimeout(timeout);channel.port1.close();
+      if(event.data==="reader-ready") document.documentElement.classList.add("offline-ready");
+    };
+    worker.postMessage("reader-cache-status",[channel.port2]);
+  };
+  navigator.serviceWorker.addEventListener("controllerchange",()=>confirmOffline(navigator.serviceWorker.controller));
+  navigator.serviceWorker.register("/sw.js").then(()=>navigator.serviceWorker.ready).then(reg=>confirmOffline(reg.active)).catch(()=>{});
+}
+const startPath=new URLSearchParams(location.search).get("start");
+if(startPath==="file"){
+  const {bg,close}=openSheet('<div class="sheet-head">Read your EPUB or PDF</div><button class="btn" id="start-file">Choose files</button>',"Choose books");
+  bg.querySelector("#start-file").onclick=()=>{close();$("batch-files").click();};
+}else if(startPath==="paper"){
+  if(state.books.length){$("addbook").hidden=false;$("ab-title").focus();}
+  else $("fr-title").focus();
+}
 refreshHasFile()
-  .then(() => { if (hasFile.size) { if (openId) openBook(openId); else renderLibrary(); } })
+  .then(() => { if (hasFile.size) { if (openId && $("reader").hidden && !$("view-book").hidden) openBook(openId); else renderLibrary(); } })
   /* After the shelf knows which books already have files, so the "which book is this?" list
      can leave out the ones that are already sorted. */
   .then(takeIncoming)
@@ -4584,7 +4922,7 @@ refreshHasFile()
   else if (shared === 'none') toast("That file couldn't be read");
   /* Take the flag out of the URL so a refresh, or the icon's own start_url, does not replay
      the message days later. */
-  if (shared) history.replaceState(null, '', location.pathname);
+  if (shared==='none'||shared==='retry') history.replaceState(history.state, '', location.pathname);
 })();
 
 </script>

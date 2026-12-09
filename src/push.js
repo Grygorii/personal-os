@@ -148,14 +148,14 @@ export const wants = (user, kind) => kind === 'mentor'
   ? can(user, 'mentor') && user.notify?.mentor === true
   : user?.notify?.[kind] !== false;
 
-export async function mentorCheckIn(user) {
+export async function mentorCheckIn(user,checkId) {
   if (!can(user, 'mentor') || !activeKey) return;
   const fresh = await rawCol('users').findOne({ _id: user._id });
   if (!wants(fresh, 'mentor')) return;
   await sendTo(user._id, {
     title: 'readKept Mentor',
     body: 'A new check-in is ready.',
-    url: '/app#mentor',
+    url: /^[a-f0-9-]{36}$/.test(checkId||'') ? '/app#mentor/'+checkId : '/app#mentor',
     tag: 'mentor-check-in',
   });
 }

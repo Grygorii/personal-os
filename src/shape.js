@@ -36,6 +36,15 @@ function positiveTimestamp(value) {
   return Number.isSafeInteger(number) && number > 0 && number <= 8.64e15 ? number : null;
 }
 
+export function cleanPassage(value) {
+  if (!value || !/^[a-f0-9]{64}$/.test(value.file) || !['pdf','epub'].includes(value.format)) return {};
+  const index=n=>Number.isSafeInteger(n)&&n>=0&&n<=100000000;
+  if (!index(value.section)) return {};
+  const passage={file:value.file,format:value.format,section:value.section};
+  for (const key of ['block','offset','length']) if (index(value[key])) passage[key]=value[key];
+  return {passage};
+}
+
 export function cleanTasks(v) {
   return (Array.isArray(v) ? v : [])
     .slice(-200)
@@ -47,6 +56,7 @@ export function cleanTasks(v) {
       why: String(t?.why || '').trim().slice(0, 1000),
       page: t?.page == null ? null : Number(t.page) || null,
       ...(t?.pageSource === 'pdf' ? { pageSource: 'pdf' } : {}),
+      ...cleanPassage(t?.passage),
       steps: cleanSteps(t?.steps),
       status: ['open', 'done', 'blocked'].includes(t?.status) ? t.status : 'open',
       snoozedUntil: t?.status === 'open' ? positiveTimestamp(t.snoozedUntil) : null,
