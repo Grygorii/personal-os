@@ -617,19 +617,21 @@
   .rdwait{color:var(--faint);text-align:center;padding:32px 0;font-family:var(--sans);font-size:.9rem}
   .rdnav{display:flex;gap:10px;max-width:38ch;margin:0 auto;padding:8px 20px 30px}
   .rdnav .btn{flex:1}
-  .rdbot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;
+  .rdbot{position:relative;flex:none;display:flex;align-items:center;justify-content:space-between;gap:6px;
     padding:7px 14px;padding-bottom:calc(7px + env(safe-area-inset-bottom));
     border-top:1px solid var(--line);background:var(--surface)}
   .rdpos{font-family:var(--sans);font-size:.78rem;color:var(--muted);letter-spacing:.02em}
+  .rdmeta{min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+  .rdactions{display:flex;flex:none;gap:6px;margin-left:auto}
   #rd-pdf-mode[hidden]{display:none}
   .rdbody.pdf-original{padding-inline:8px;max-width:none}
   .rdbody.pdf-original canvas{display:block;max-width:none;height:auto;margin:0 auto;background:white}
   .rdbody.pdf-text .pdf-lines{white-space:pre-wrap;text-align:start;overflow-wrap:anywhere}
   .rdkeep{border:1px solid var(--line);background:var(--raise);color:var(--ink);
-    border-radius:10px;padding:0 14px;height:var(--tap);min-height:var(--tap);
+    border-radius:10px;padding:0 10px;white-space:nowrap;height:var(--tap);min-height:var(--tap);
     font-family:var(--sans);font-size:.82rem;font-weight:600;cursor:pointer}
   /* Sits above the footer, not over the words being selected. */
-  .rdsel{position:absolute;left:0;right:0;bottom:calc(60px + env(safe-area-inset-bottom));
+  .rdsel{position:absolute;left:0;right:0;bottom:calc(100% + 6px);
     display:flex;gap:8px;justify-content:center;padding:0 12px;z-index:2}
   .rdsel[hidden]{display:none}
   .rdsel button{background:var(--accent);color:var(--on-accent);border:0;border-radius:11px;
@@ -837,17 +839,20 @@
       </div>
     </div>
     <footer class="rdbot">
-      <span class="rdpos" id="rd-pos"></span>
-      <button class="rdkeep" id="rd-pdf-mode" type="button" hidden>Text view</button>
-      <button class="rdkeep" id="rd-note">＋ Thought</button>
+      <div class="rdmeta">
+        <span class="rdpos" id="rd-pos"></span>
+        <button class="rdkeep" id="rd-pdf-mode" type="button" hidden>Text view</button>
+      </div>
+      <div class="rdactions">
+        <button class="rdkeep" id="rd-task" type="button">＋ To do</button>
+        <button class="rdkeep" id="rd-note" type="button">＋ Thought</button>
+      </div>
+      <div class="rdsel" id="rd-sel" hidden>
+        <button id="rd-mean" class="alt" hidden>Meaning</button>
+        <button id="rd-save">Keep as a thought</button>
+        <button id="rd-ask" class="alt">＋ Note</button>
+      </div>
     </footer>
-    <!-- Appears only while something is selected. This is the feature: the line you just read
-         becomes a thought without leaving the page, and the page number comes with it. -->
-    <div class="rdsel" id="rd-sel" hidden>
-      <button id="rd-mean" class="alt" hidden>Meaning</button>
-      <button id="rd-save">Keep as a thought</button>
-      <button id="rd-ask" class="alt">＋ Note</button>
-    </div>
   </div>
 
   <nav class="tabbar" role="tablist">
@@ -2323,7 +2328,7 @@ function taskCard(t,b,showBook){
     ${t.why?`<div class="why">${esc(t.why)}</div>`:""}
     <div class="meta">
       ${showBook?`<span>${esc(b.title)}</span>`:""}
-      ${t.page?`<span class="npage">p.${esc(String(t.page))}</span>`:""}
+      ${t.page?`<span class="npage">${t.pageSource==="pdf"?"PDF p.":"p."}${esc(String(t.page))}</span>`:""}
       ${t.due?`<span>by ${fmtDate(t.due)}</span>`:""}
       ${t.status!=="done"&&taskReminderStatus(t)?`<span>${esc(taskReminderStatus(t))}</span>`:""}
       ${(t.partners||[]).length?`<span>with ${esc((t.partners||[]).map(p=>p.name).join(", "))}</span>`:""}
@@ -2468,8 +2473,8 @@ function fieldSheet({head,note,fields,save,label,danger}){
 
 /* A task starts from the book, and the "why" is prefilled from the thought that caused it when
    there is one — the reason is the part that goes stale first. */
-function newTask(bookId,prefillWhy,prefillPage){
-  const b=bookOf(bookId); if(!b) return;
+function newTask(bookId,prefillWhy,prefillPage,pageSource){
+  if(!bookOf(bookId)) return;
   fieldSheet({
     head:"What will you do about it?", label:"Add it",
     note:"One thing you'll actually do because of this book. Steps come after.",
@@ -2477,12 +2482,14 @@ function newTask(bookId,prefillWhy,prefillPage){
       {k:"title",label:"The thing to do",placeholder:"e.g. Rewrite my pitch around one market",max:200},
       {k:"why",label:"Why — the bit from the book",big:true,value:prefillWhy||"",max:1000,
        placeholder:"The line or idea that caused it."},
-      {k:"page",label:"Page (optional)",type:"number",value:prefillPage||"",max:6},
+      {k:"page",label:pageSource==="pdf"?"PDF page (optional)":"Page (optional)",type:"number",value:prefillPage||"",max:6},
     ],
     save:(v)=>{
       if(!v.title.trim()){ toast("It needs a title"); return false; }
+      const b=bookOf(bookId);
+      if(!b){ toast("This book is unavailable"); return false; }
       listOf(b,"tasks").push({id:uid(),title:v.title.trim().slice(0,200),why:v.why.trim().slice(0,1000),
-        page:parseInt(v.page,10)||null,steps:[],status:"open",due:null,partners:[],share:null,ts:Date.now(),doneAt:null});
+        page:parseInt(v.page,10)||null,...(pageSource==="pdf"?{pageSource}:{}),steps:[],status:"open",due:null,partners:[],share:null,ts:Date.now(),doneAt:null});
       touchBook(b); rerender();
       step("task_added");
       toast("Added to Do");
@@ -2496,7 +2503,7 @@ function editTask(id){
     fields:[
       {k:"title",label:"The thing to do",value:f.x.title,max:200},
       {k:"why",label:"Why — the bit from the book",big:true,value:f.x.why||"",max:1000},
-      {k:"page",label:"Page (optional)",type:"number",value:f.x.page||"",max:6},
+      {k:"page",label:f.x.pageSource==="pdf"?"PDF page (optional)":"Page (optional)",type:"number",value:f.x.page||"",max:6},
       {k:"due",label:"Do it by (optional)",type:"date",
        value:f.x.due?new Date(f.x.due).toISOString().slice(0,10):""},
     ],
@@ -4472,6 +4479,9 @@ function rdWire() {
     window.getSelection().removeAllRanges();
     $('rd-sel').hidden = true;
     rdMeaning(text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '') || text);
+  };
+  $('rd-task').onclick = () => {
+    if(rd&&!rd.restoring) newTask(rd.id,rdSelection(),rdPage(),rd.pdf?'pdf':undefined);
   };
   $('rd-note').onclick = () => rdNoteSheet('');
 }

@@ -46,6 +46,7 @@ export function cleanTasks(v) {
       // sentence it came from is the motto working.
       why: String(t?.why || '').trim().slice(0, 1000),
       page: t?.page == null ? null : Number(t.page) || null,
+      ...(t?.pageSource === 'pdf' ? { pageSource: 'pdf' } : {}),
       steps: cleanSteps(t?.steps),
       status: ['open', 'done', 'blocked'].includes(t?.status) ? t.status : 'open',
       snoozedUntil: t?.status === 'open' ? positiveTimestamp(t.snoozedUntil) : null,
