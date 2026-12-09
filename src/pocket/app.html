@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Pocket</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="/funding-ui.js"></script>
 <style>
   /* Colour means ONE thing here and never decorates: green is money arriving or owned, red is
      money leaving or owed. Nothing else is allowed either colour, so a red number is always
@@ -298,25 +299,69 @@
   .todo:first-of-type{border-top:0}
   .todo .add{flex:none;background:var(--bg);border:1.5px solid var(--accent);color:var(--ink);
     border-radius:10px;font:600 13px/1 inherit;padding:9px 13px;cursor:pointer}
+
+  .tab{font:600 12px/1.2 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;min-height:44px}
+  .goal-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
+  .goal-head h1{font-size:clamp(23px,6vw,32px);line-height:1.15;letter-spacing:-.035em;margin:0}
+  .text-action{border:0;background:transparent;color:var(--ink);font:inherit;font-size:13px;font-weight:600;cursor:pointer;min-height:44px;padding:5px 8px;text-decoration:underline;text-underline-offset:3px}
+  .outlook{padding:18px;border:1px solid var(--line);border-radius:18px;background:var(--card);margin-bottom:12px}
+  .outlook h2,.decision h2,.compare-header h2{color:var(--ink);text-transform:none;letter-spacing:normal}
+  .outlook h2{font-size:15px;margin-bottom:3px}
+  .goal-date{font-size:clamp(32px,10vw,52px);font-weight:680;line-height:1.1;letter-spacing:-.045em}
+  .goal-date.word{font-size:clamp(25px,7vw,34px);line-height:1.18}
+  .goal-context{margin:8px 0 0;font-size:14px}
+  .outlook-kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:17px 0 0;border-top:1px solid var(--line);padding-top:12px}
+  .outlook-kpis dt,.option-metrics dt{font-size:12px;color:var(--dim);line-height:1.35}
+  .outlook-kpis dd,.option-metrics dd{margin:3px 0 0;font-weight:650;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+  .outlook-warning{border-inline-start:3px solid var(--worth-1);padding:2px 0 2px 10px;margin:14px 0 0;font-size:14px}
+  .decision{padding:15px 16px}.decision h2{font-size:16px;margin:0 0 4px}.decision p{font-size:14px;margin:0 0 10px}
+  .goal-more{margin:0 0 10px;border:1px solid var(--line);border-radius:14px}
+  .goal-more>summary{cursor:pointer;padding:13px 15px;font-weight:600}.goal-more[open]>summary{margin-bottom:4px}
+  .goal-more>summary::before,.goal-more[open]>summary::before{content:none}
+  .goal-more>summary::after{content:'';float:right;width:7px;height:7px;border:solid var(--dim);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:5px 5px 0 12px}
+  .goal-more[open]>summary::after{transform:rotate(-135deg);margin-top:9px}
+  .goal-more .card,.goal-more .warn{margin:0 6px 6px}
+  .decision .btn,.compare-body .btn{font:650 15px/1.2 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  .goal-date{margin-top:4px}
+  .compare-dialog{position:fixed;inset:auto 0 0;width:min(100%,620px);max-width:100%;margin:0 auto;padding:0;max-height:92dvh;border:1px solid var(--line);border-radius:20px 20px 0 0;background:var(--card);color:var(--ink);overscroll-behavior:contain}
+  .compare-dialog::backdrop{background:#0009}
+  .compare-header{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;padding:10px 18px;border-bottom:1px solid var(--line);background:var(--card)}
+  .compare-header h2{font-size:18px;margin:0}.compare-body{padding:15px 18px calc(18px + env(safe-area-inset-bottom))}
+  .compare-body p{margin:0 0 10px;font-size:14px}
+  .compare-body fieldset{margin:12px 0;padding:0;border:0;min-width:0}
+  .compare-body legend{font-weight:650;padding:0;margin-bottom:5px}
+  .compare-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .compare-grid .wide{grid-column:1/-1}
+  .compare-body label{display:block;color:var(--dim);font-size:13px;overflow-wrap:anywhere}
+  .compare-body input:not([type=checkbox]),.compare-body select{display:block;width:100%;min-width:0;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:9px;font:inherit;font-size:16px;min-height:44px;padding:8px;margin-top:3px}
+  .compare-body .apartment-check{display:flex;align-items:center;gap:8px;min-height:44px;font-size:15px;font-weight:600;color:var(--ink)}
+  .compare-body input[type=checkbox]{width:19px;height:19px;accent-color:var(--accent)}
+  .compare-results{scroll-margin:72px}.compare-results:empty{display:none}
+  .compare-results h3{margin:16px 0 3px}.compare-option{padding:13px 0;border-top:1px solid var(--line)}
+  .compare-option h4{font-size:16px;margin:0 0 8px}
+  .option-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 14px;margin:0}
+  .compare-option .outlook-warning{margin-top:8px}
+  @media(min-width:660px){.compare-dialog{inset:0;margin:auto;max-height:85dvh;border-radius:20px}}
+  @media(max-width:360px){.compare-body{padding-inline:13px}.outlook{padding:14px}.outlook-kpis{gap:8px}}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <div class="tabs" role="tablist">
-    <button class="tab on" data-tab="month" role="tab">Month</button>
-    <button class="tab" data-tab="worth" role="tab">Worth</button>
-    <button class="tab" data-tab="subs" role="tab">Subs</button>
-    <button class="tab" data-tab="goal" role="tab">Goal</button>
-    <button class="tab" data-tab="plan" role="tab">Plan</button>
-    <button class="tab" data-tab="fx" role="tab">Rates</button>
+  <div class="tabs" role="tablist" aria-label="Pocket sections">
+    <button class="tab on" data-tab="goal" role="tab" aria-selected="true" aria-controls="p-goal">Goal</button>
+    <button class="tab" data-tab="plan" role="tab" aria-selected="false" aria-controls="p-plan">Plan</button>
+    <button class="tab" data-tab="month" role="tab" aria-selected="false" aria-controls="p-month">Month</button>
+    <button class="tab" data-tab="worth" role="tab" aria-selected="false" aria-controls="p-worth">Worth</button>
+    <button class="tab" data-tab="subs" role="tab" aria-selected="false" aria-controls="p-subs">Subs</button>
+    <button class="tab" data-tab="fx" role="tab" aria-selected="false" aria-controls="p-fx">Rates</button>
   </div>
 
-  <div class="panel" id="p-month"></div>
-  <div class="panel" id="p-worth" hidden></div>
-  <div class="panel" id="p-subs" hidden></div>
-  <div class="panel" id="p-goal" hidden></div>
-  <div class="panel" id="p-plan" hidden></div>
-  <div class="panel" id="p-fx" hidden></div>
+  <div class="panel" role="tabpanel" aria-label="Goal" id="p-goal"></div>
+  <div class="panel" role="tabpanel" aria-label="Plan" id="p-plan" hidden></div>
+  <div class="panel" role="tabpanel" aria-label="Month" id="p-month" hidden></div>
+  <div class="panel" role="tabpanel" aria-label="Worth" id="p-worth" hidden></div>
+  <div class="panel" role="tabpanel" aria-label="Subs" id="p-subs" hidden></div>
+  <div class="panel" role="tabpanel" aria-label="Rates" id="p-fx" hidden></div>
 </div>
 
 <button class="fab" id="fab">+  Add</button>
@@ -346,13 +391,61 @@
   </div>
 </div>
 
+
+<dialog id="compare-dialog" class="compare-dialog" aria-labelledby="compare-title">
+  <header class="compare-header">
+    <h2 id="compare-title" tabindex="-1">Compare deposit choices</h2>
+    <button class="text-action" type="button" id="compare-close">Close</button>
+  </header>
+  <div class="compare-body">
+    <p id="compare-empty" hidden></p>
+    <form id="compare-form">
+      <label>Maturing deposit<select name="depositId" required></select></label>
+      <p class="note" id="compare-deposit-about"></p>
+      <fieldset>
+        <legend>Renewal offer</legend>
+        <div class="compare-grid">
+          <label>Annual interest (%)<input type="number" step="any" min="0" name="renewRatePct" required></label>
+          <label>Term (months)<input type="number" step="1" min="1" name="termMonths" required></label>
+        </div>
+      </fieldset>
+      <label class="apartment-check"><input type="checkbox" name="includeApartment"> Also compare an apartment</label>
+      <fieldset id="compare-apartment" hidden disabled>
+        <legend id="compare-apartment-title">Apartment</legend>
+        <p class="note" id="compare-budget-note"></p>
+        <div class="compare-grid">
+          <label class="wide">How it is funded<select name="funding">
+            <option value="cash">Pay from the maturing deposit</option><option value="financed">Deposit and a loan</option><option value="owned">Already owned</option>
+          </select></label>
+          <label class="wide" id="compare-price">Purchase price<input type="number" min="0.01" step="any" name="price" required></label>
+          <label>Monthly rent<input type="number" min="0.01" step="any" name="monthlyRent" required></label>
+          <label>Monthly running costs<input type="number" min="0" step="any" name="monthlyCosts" required></label>
+        </div>
+        <fieldset id="compare-financing" hidden disabled>
+          <legend>Loan</legend>
+          <div class="compare-grid">
+            <label class="wide">Amount borrowed<input type="number" min="0.01" step="any" name="loanAmount" required></label>
+            <label>Annual interest (%)<input type="number" min="0" step="any" name="loanRatePct" required></label>
+            <label>Term (months)<input type="number" min="1" step="1" name="loanMonths" required></label>
+          </div>
+        </fieldset>
+        <label id="compare-replace">Rent already in your plan<select name="replaceRentId"></select></label>
+        <p class="note" id="compare-replace-note" hidden>The saved rent runs through maturity. From the following month, the comparison replaces it with the terms of each choice.</p>
+      </fieldset>
+      <button class="btn" type="submit" id="compare-run">Compare choices</button>
+    </form>
+    <p id="compare-error" class="err" role="alert" hidden></p>
+    <div id="compare-results" class="compare-results" aria-live="polite" tabindex="-1"></div>
+  </div>
+</dialog>
+
 <script>
 const tg = window.Telegram?.WebApp;
 tg?.ready(); tg?.expand();
 
 let S = null;
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const esc = (s) => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 // "Some lines with 0 in the end, data provided in a weird way." Nought and nearly-nought are
 // different facts, and rounding to whole units printed both as "0 EUR" — a certificate genuinely
 // paying two cents a month read as an app that had lost the number. Real money that rounds away
@@ -853,11 +946,73 @@ function drawSubs() {
     ${(S_.unconverted || []).length ? `<div class="warn">No exchange rate for ${esc(S_.unconverted.join(', '))} — not in the totals above.</div>` : ''}`;
 }
 
+function goalOverview(o){
+  if (!o || o.status !== 'ready') return '';
+  const shown = (amount) => money(amount, o.currency);
+  const title = o.firstYear ?? `Below target through ${o.throughYear}`;
+  let trajectory;
+  if (o.dropYear) {
+    const reason = o.lostIncomeSources?.length ? ` Ending income: ${o.lostIncomeSources.map(esc).join(', ')}.` : '';
+    trajectory = `By the end of ${o.dropYear}, income falls back to <b>${shown(o.dropMonthly)} a month</b>.${reason}`;
+  } else if (o.firstYear) {
+    trajectory = o.firstYear === o.throughYear ? `The final year in this forecast reaches ${shown(o.firstMonthly)} a month.` :
+      `Year-end income stays at or above your target through <b>${o.throughYear}</b>.`;
+  } else {
+    trajectory = `The forecast uses your saved contributions, holdings and income assumptions.`;
+  }
+  const short = o.shortfallYears || [];
+  const years = short.length > 4 ? `${short.slice(0, 3).join(', ')} and ${short.length - 3} later years` : short.join(', ');
+  return `<div class="goal-head"><h1>Your goal</h1><button type="button" class="text-action" data-goal-edit>Change target</button></div>
+    <section class="outlook" aria-label="Passive income forecast">
+      <h2>${shown(o.targetMonthly)} a month in passive income</h2>
+      <div class="goal-date${o.firstYear ? '' : ' word'}">${esc(title)}</div>
+      ${o.firstYear ? `<div class="sub">First year projected at target · ${shown(o.firstMonthly)} a month at year-end</div>` : ''}
+      <p class="goal-context">${trajectory}</p>
+      <dl class="outlook-kpis">
+        <div><dt>Contracted monthly average</dt><dd>${shown(o.contractedMonthly)}</dd></div>
+        <div><dt>Recorded this month</dt><dd>${shown(o.confirmedMonthly)}</dd></div>
+      </dl>
+      ${o.rentsToReview?.length ? `<p class="outlook-warning">Check which planned rent belongs to ${o.rentsToReview.map(esc).join(', ')}.</p>` : ''}
+      ${short.length ? `<p class="outlook-warning"><strong>Cash shortfall</strong> in ${years}. <button type="button" data-open-plan class="text-action">Review plan</button></p>` : ''}
+    </section>`;
+}
+
+function decisionDeposit() {
+  const options = S.depositOptions || [];
+  const outlook = S.goalOutlook;
+  const expired = new Set(outlook?.lostDepositIds || []);
+  const matching = options.find(deposit => expired.has(deposit.id));
+  if (matching) return matching;
+  return options[0];
+}
+
+function depositDecision(){
+  const o = S.goalOutlook;
+  const choice = decisionDeposit();
+  const next = choice || (o?.nextMaturity ? { ...o.nextMaturity, maturityAt: o.nextMaturity.at } : null);
+  if (!next) return `<section class="card decision"><h2>Plan your next decision</h2><p>Review the dates and amounts behind your projected income.</p><button class="btn ghost" type="button" data-open-plan>Open plan</button></section>`;
+  return `<section class="card decision"><h2>${next.source === 'plan' ? 'Planned deposit' : 'Deposit maturity'} · ${esc(next.label || 'Deposit')}</h2>
+    <p>${money(next.principal, next.currency)} matures on ${dd(next.maturityAt)}. Compare renewing, holding cash or putting it toward an apartment.</p>
+    <button class="btn" type="button" data-open-compare>Compare deposit choices</button></section>`;
+}
+
+
 function drawGoal() {
+  const outlook = S.goalOutlook;
+  if (outlook?.status === 'incomplete-rates' || outlook?.status === 'rates-unavailable') {
+    const missing = (outlook.missingCurrencies || []).map(esc).join(', ');
+    $('p-goal').innerHTML = `<div class="goal-head"><h1>Your goal</h1></div>
+      <section class="outlook"><h2>${money(outlook.targetMonthly, outlook.currency)} a month in passive income</h2>
+      <p class="goal-context">The forecast needs exchange rates${missing ? ' for ' + missing : ''}. Open Rates to review the available conversions.</p>
+      <button class="btn ghost" type="button" data-open-rates>View rates</button></section>`;
+    return;
+  }
   if (!S.goal) {
     const c0 = S.contracted;
     $('p-goal').innerHTML = `<div class="card"><h2>Passive income goal</h2>
-      <div class="empty">No goal set. Tap Add and type <b>goal 2000</b>.</div></div>
+      <div class="empty">No goal set. Choose the monthly income you want to reach and the currency you plan to spend.</div>
+      <button class="btn" type="button" data-goal-edit>Set a monthly target</button></div>
+      ${S.depositOptions?.length ? depositDecision() : ''}
       ${c0 && c0.perMonth >= 0.5 ? `<div class="card"><h2>Already contracted</h2>
         <div class="sub" style="font-size:15px;color:var(--ink)">About ${money(c0.perMonth)} a month is scheduled to arrive from what you already hold.</div>
         <div class="note">Set a goal and this gets a target to sit against.</div></div>` : ''}`;
@@ -910,8 +1065,7 @@ function drawGoal() {
             which is where the comparison belongs. Repeating it as a sentence is noise. */ ''}
       ${c.owedPerMonth > 0 && !c.streams.length ? `<div class="note out">And about ${money(c.owedPerMonth)} a month goes back out on what you owe.</div>` : ''}
       <div class="note">This is the yearly <i>rate</i> behind those holdings. The figure above counts
-      only what has actually landed and been dated into a month — each coupon joins it on the day it
-      pays, not before. A promise is not income until it arrives.</div>
+      only the receipts you have recorded or confirmed for the current month.</div>
     </div>` : '';
 
   /* The bar, split by where the money comes from.
@@ -1078,8 +1232,11 @@ function drawGoal() {
     </div>`;
 
   $('p-goal').innerHTML = `
+    ${goalOverview(outlook)}
+    ${depositDecision()}
+    <details class="goal-more"><summary>Income and forecast details</summary>
     <div class="card">
-      <h2>Passive income</h2>
+      <h2>This month’s passive income</h2>
       <div class="big in">${money(g.now, g.currency)}</div>
       <div class="sub">of ${money(g.target, g.currency)} a month · ${g.pct.toFixed(1)}%</div>
       ${meter}
@@ -1097,15 +1254,14 @@ function drawGoal() {
         ? `<div class="sub in" style="font-size:15px;color:var(--ink)">You reach ${money(g.target, g.currency)} a month in <b>${calYear(f.mid.goalReachedInYear)}</b>${f.runs.length > 1
             ? ` — ${f.low.goalReachedInYear ? calYear(f.low.goalReachedInYear) : 'beyond ' + f.years + ' years'} to ${f.high.goalReachedInYear ? calYear(f.high.goalReachedInYear) : 'beyond ' + f.years + ' years'} if your ${S.planYieldPct}% is a point and a half out either way`
             : ''}.</div>`
-        : `<div class="sub">Not reached inside ${f.years} years on your plan today.</div>`}
+        : `<div class="sub">Below target throughout the ${f.years} years selected on Plan.</div>`}
       <div class="note">This is your Plan tab's own projection — what you already hold, what you have
       told it to expect, and what you are actually saving. Assumes ${esc(f.assumes)}.
       Open Plan to see what it is made of, or to change any of it.</div>
     </div>` : ''}
-    ${milestoneCard}
-    ${snapCard}
-    ${adviceCard}
-    ${ideasCard}`;
+    </details>
+    <details class="goal-more"><summary>Holdings and next investment</summary>${milestoneCard}${snapCard}</details>
+    <details class="goal-more"><summary>Ideas to review</summary>${adviceCard}${ideasCard}</details>`;
 }
 
 
@@ -1119,7 +1275,7 @@ function drawPlan() {
   const f = S.forecast;
   if (!f) { $('p-plan').innerHTML = '<div class="card"><div class="empty">Nothing to project yet.</div></div>'; return; }
   const mid = f.mid, low = f.low, high = f.high;
-  const goal = S.goal?.target || 0;
+  const goal = S.goal?.targetInBase ?? (S.goal?.currency === S.base ? S.goal.target : 0);
   const yrs = mid.rows.length;
 
   /* THE PIECES FIRST, THE PROJECTION AFTER, AND SMALL.
@@ -1159,7 +1315,8 @@ function drawPlan() {
       <td><span class="dot ${e.kind === 'spending' ? 'out' : 'in'}" style="display:inline-block;margin-right:8px;vertical-align:middle"></span>${esc(e.label || e.kind)}
         <span class="tsub">${esc(what[e.kind] || e.kind)} · ${per(e)}${sellNote(e)}${e.ratePct != null
           ? (e.kind === 'lump' ? ` · pays ${e.ratePct}% out, as its own coupon` : ` · grows at ${e.ratePct}%`)
-          : (e.kind === 'asset' ? ' · holds its value' : '')}</span></td>
+          : (e.kind === 'asset' ? ' · holds its value' : '')}</span>
+        ${window.PocketFunding?.summary(e, S.forecast?.mid?.fundingChecks, S.base) ? `<span class="tsub">${esc(window.PocketFunding.summary(e, S.forecast?.mid?.fundingChecks, S.base))}</span>` : ''}</td>
       <td class="n ${e.kind === 'spending' ? 'out' : 'in'}">${e.amountInBase == null ? '—'
         : (e.kind === 'spending' ? '−' : '') + money(e.amountInBase)}
         <span class="torig">${['lump', 'asset'].includes(e.kind) ? 'once' : 'a month'}</span></td>
@@ -1471,12 +1628,161 @@ function drawFx() {
 }
 
 // ---- Tabs ----
-const TABS = ['month', 'worth', 'subs', 'goal', 'plan', 'fx'];
-document.querySelectorAll('.tab').forEach((t) => t.onclick = () => {
-  document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('on', x === t));
-  for (const name of TABS) $('p-' + name).hidden = (name !== t.dataset.tab);
-  tg?.HapticFeedback?.selectionChanged?.();
+const TABS = ['goal', 'plan', 'month', 'worth', 'subs', 'fx'];
+function selectTab(name) {
+  if (!TABS.includes(name)) return;
+  document.querySelectorAll('.tab').forEach((tab) => {
+    const active = tab.dataset.tab === name;
+    tab.classList.toggle('on', active);
+    tab.setAttribute('aria-selected', String(active));
+    tab.tabIndex = active ? 0 : -1;
+  });
+  for (const id of TABS) $('p-' + id).hidden = id !== name;
+  window.scrollTo?.(0, 0);
+}
+document.querySelectorAll('.tab').forEach((tab, index) => {
+  tab.tabIndex = index === 0 ? 0 : -1;
+  tab.onclick = () => { selectTab(tab.dataset.tab); tg?.HapticFeedback?.selectionChanged?.(); };
+  tab.onkeydown = (event) => {
+    const keys = { ArrowRight: (index + 1) % TABS.length, ArrowLeft: (index + TABS.length - 1) % TABS.length, Home: 0, End: TABS.length - 1 };
+    if (!(event.key in keys)) return;
+    event.preventDefault();
+    const next = TABS[keys[event.key]];
+    selectTab(next);
+    document.querySelector('[data-tab="' + next + '"]').focus();
+  };
 });
+
+let comparisonVersion = 0;
+function clearComparison(){
+  comparisonVersion++;
+  $('compare-results').innerHTML = '';
+  $('compare-error').hidden = true;
+  $('compare-run').disabled = false;
+  $('compare-run').textContent = 'Compare choices';
+}
+
+function updateComparisonFields(changeDeposit = false){
+  const form = $('compare-form');
+  const controls = form.elements;
+  const deposit = (S.depositOptions || []).find(d => d.id === controls.depositId.value);
+  if (!deposit) return;
+  if (changeDeposit) {
+    // When the currency or principal changes, assumptions from another deposit no longer apply.
+    for (const key of ['renewRatePct','termMonths','price','monthlyRent','monthlyCosts','loanAmount','loanRatePct','loanMonths']) controls[key].value = '';
+    controls.renewRatePct.value = deposit.ratePct ?? '';
+    controls.replaceRentId.value = '';
+  }
+  $('compare-deposit-about').textContent = `${money(deposit.principal, deposit.currency)} matures on ${dd(deposit.maturityAt)}. Check the rate and enter the term offered for renewal.`;
+  $('compare-apartment-title').textContent = `Apartment amounts in ${deposit.currency}`;
+  const include = controls.includeApartment.checked;
+  $('compare-apartment').hidden = !include;
+  $('compare-apartment').disabled = !include;
+  const financed = include && controls.funding.value === 'financed';
+  $('compare-financing').hidden = !financed;
+  $('compare-financing').disabled = !financed;
+  const needsPrice = controls.funding.value !== 'owned';
+  $('compare-budget-note').textContent = needsPrice ? 'The purchase budget includes this deposit and any loan entered here.' : 'The deposit stays in cash. This choice adds rent from a flat you already own.';
+  $('compare-price').hidden = !needsPrice;
+  controls.price.disabled = !needsPrice;
+  $('compare-replace-note').hidden = !controls.replaceRentId.value;
+}
+
+function openCompare(){
+  const dialog = $('compare-dialog');
+  if (dialog.open) return;
+  const options = S.depositOptions || [];
+  const form = $('compare-form');
+  form.reset();
+  clearComparison();
+  const ready = S.ratesAvailable && ['no-goal','ready'].includes(S.goalOutlook?.status);
+  const canCompare = ready && options.length > 0;
+  form.hidden = !canCompare;
+  $('compare-empty').hidden = !!canCompare;
+  if (!canCompare) {
+    $('compare-empty').textContent = !ready ? 'The comparison needs exchange rates for your plan.' : 'Add a deposit with a future maturity date in Worth or Plan to compare your choices.';
+  } else {
+    form.elements.depositId.innerHTML = options.map(d => `<option value="${esc(d.id)}">${esc(d.label || 'Deposit')}${d.source === 'plan' ? ' (planned)' : ''} · ${dd(d.maturityAt)} · ${esc(d.currency)}</option>`).join('');
+    form.elements.depositId.value = decisionDeposit().id;
+    const income = (S.events || []).filter(e => e.kind === 'income');
+    form.elements.replaceRentId.innerHTML = '<option value="">New rent</option>' + income.map(e => `<option value="${esc(e.id)}">${esc(e.label || 'Income')}</option>`).join('');
+    $('compare-replace').hidden = !income.length;
+    updateComparisonFields(true);
+  }
+  dialog.showModal();
+  dialog.scrollTop = 0;
+  $('compare-title').focus();
+}
+
+function comparisonResults(result){
+  const names = {cash:'Hold cash',renew:'Renew the deposit',apartment:'Apartment'};
+  const amount = (n) => money(n, result.currency);
+  const metric = (label,value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
+  const row = (r) => {
+    const gap = r.unfundedAtPurchase > 0;
+    const funding = gap ? `<p class="outlook-warning">Purchase needs another <b>${amount(r.unfundedAtPurchase)}</b> at maturity.</p>` : '';
+    const drop = !gap && r.fallBelowYear ? `<p class="outlook-warning">Falls below your goal in ${esc(r.fallBelowYear)}.</p>` : '';
+    const shortage = !gap && r.firstShortYear ? `<p class="outlook-warning">First projected cash shortfall in ${esc(r.firstShortYear)}.</p>` : '';
+    return `<article class="compare-option"><h4>${esc(names[r.key] || 'Choice')}</h4>${funding}
+      ${gap ? '' : `<dl class="option-metrics">
+        ${metric('First goal year', !S.goal ? 'Set a monthly goal' : r.firstGoalYear ? esc(r.firstGoalYear) : `Below through ${result.endYear}`)}
+        ${metric('Additional net income per month',amount(r.netMonthlyAfterDecision))}
+        ${metric(`Total monthly income in ${result.endYear}`,amount(r.monthlyAtEnd))}
+        ${metric('Lowest year-end spendable balance',amount(r.lowestLiquid))}
+        ${r.paymentMonthly > 0 ? metric('Monthly loan payment',amount(r.paymentMonthly)) : ''}
+      </dl>${drop}${shortage}`}</article>`;
+  };
+  return `<h3>Projected choices</h3><p class="note">${esc(result.startYear)}–${esc(result.endYear)} · ${esc(result.currency)} · compared with the same plan assumptions. Income from each choice starts the month after maturity.</p>${result.rows.map(row).join('')}`;
+}
+
+async function submitComparison(event){
+  event.preventDefault();
+  const form = $('compare-form');
+  if (!form.reportValidity()) return;
+  clearComparison();
+  const version = comparisonVersion;
+  const controls = form.elements;
+  const payload = {
+    depositId: controls.depositId.value,
+    renewRatePct: Number(controls.renewRatePct.value),
+    termMonths: Number(controls.termMonths.value),
+  };
+  if (controls.includeApartment.checked) {
+    payload.funding = controls.funding.value;
+    payload.monthlyRent = Number(controls.monthlyRent.value);
+    payload.monthlyCosts = Number(controls.monthlyCosts.value);
+    if (payload.funding !== 'owned') payload.price = Number(controls.price.value);
+    if (payload.funding === 'financed') {
+      payload.loanAmount = Number(controls.loanAmount.value);
+      payload.loanMonths = Number(controls.loanMonths.value);
+      payload.loanRatePct = Number(controls.loanRatePct.value);
+    }
+    if (controls.replaceRentId.value) payload.replaceRentId = controls.replaceRentId.value;
+  }
+  $('compare-run').disabled = true;
+  $('compare-run').textContent = 'Comparing…';
+  try {
+    const result = await api('/api/compare', payload);
+    if (version !== comparisonVersion) return;
+    $('compare-results').innerHTML = comparisonResults(result);
+    $('compare-results').focus({preventScroll:true});
+    $('compare-results').scrollIntoView({block:'start'});
+  } catch (error) {
+    if (version !== comparisonVersion) return;
+    $('compare-error').textContent = error.message;
+    $('compare-error').hidden = false;
+  } finally {
+    if (version === comparisonVersion) {
+      $('compare-run').disabled = false;
+      $('compare-run').textContent = 'Compare choices';
+    }
+  }
+}
+$('compare-form').onsubmit = submitComparison;
+$('compare-form').oninput = clearComparison;
+$('compare-form').onchange = e => { clearComparison(); updateComparisonFields(e.target.name === 'depositId'); };
+$('compare-close').onclick = () => $('compare-dialog').close();
+$('compare-dialog').onclose = clearComparison;
 
 // ---- Add ----
 const CHIPS = ['out 40 food', 'in 3200 salary', 'in 27000 EGP rent', 'add property 2700000 EGP apartment pays 27000 monthly', 'sub 12.99 netflix monthly', 'sub 90 icloud yearly', 'add card 1200 EUR 19% visa', 'add loan 445000 EGP 24% quarterly pays 58063.45 start 28.11.2024 end 28.05.2027', 'add deposit 495000 EGP 20% quarterly start 28.05.2024 end 28.05.2027', 'goal 2000'];
@@ -1534,7 +1840,7 @@ const seg = (name, options, current, type = '') =>
 /** His currencies first, then the rest. A 46-item alphabetical list buries EGP under Argentina. */
 function currencyOptions(current) {
   const used = [...new Set([...(S.accounts || []).map((a) => a.currency), ...(S.flows || []).map((f) => f.currency), S.base, current].filter(Boolean))];
-  const rest = (S.currencies || []).filter((c) => !used.includes(c)).sort();
+  const rest = (S.currencyCodes || []).filter((c) => !used.includes(c)).sort();
   return [...used, ...rest];
 }
 
@@ -1698,6 +2004,19 @@ $('efields').onclick = (e) => {
 
 $('esave').onclick = async () => {
   if (!editing) return;
+  if (editing.kind === 'goal') {
+    const amount = Number($('goal-amount').value);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      $('eerr').textContent = 'Enter a monthly target above zero.'; $('eerr').hidden = false; return;
+    }
+    $('esave').disabled = true;
+    try {
+      S = await api('/api/goal', { monthly: amount, currency: $('goal-currency').value });
+      draw(); closeEdit();
+    } catch (err) { $('eerr').textContent = err.message; $('eerr').hidden = false; }
+    finally { $('esave').disabled = false; }
+    return;
+  }
   if (editing.kind === 'planYield') {
     const v = $('efields').querySelector('[data-k="yieldPct"]').value.trim();
     $('esave').disabled = true;
@@ -1772,6 +2091,7 @@ $('esave').onclick = async () => {
     };
     $('esave').disabled = true;
     try {
+      if (window.PocketFunding) Object.assign(piece, window.PocketFunding.read($('efields')));
       S = await api('/api/plan', editing.id ? { edit: editing.id, patch: piece } : piece);
       draw(); closeEdit();
     } catch (err) { $('eerr').textContent = err.message; $('eerr').hidden = false; }
@@ -1853,7 +2173,8 @@ function openPlanEvent(existing) {
     set to the day you sell.
     <br><br><b>“I put this in”</b> is money you move from your pocket into the pot.
     <b>“This money arrives”</b> is rent or a dividend — it goes into the pot too, and it counts
-    towards your ${money(S.goal?.target || 2000)} a month goal, which is the only difference.</div>`;
+    towards your ${money(S.goal?.target || 2000, S.goal?.currency || S.base)} a month goal, which is the only difference.</div>`;
+  window.PocketFunding?.mount($('efields'), e, S.accounts, S.events);
   $('esheet').hidden = false;
 }
 
@@ -1972,6 +2293,22 @@ function openYearInfo(year) {
 }
 
 document.body.addEventListener('click', async (e) => {
+  if (e.target.closest('[data-open-plan]')) { selectTab('plan'); return; }
+  if (e.target.closest('[data-open-rates]')) { selectTab('fx'); return; }
+  if (e.target.closest('[data-open-compare]')) { openCompare(); return; }
+  if (e.target.closest('[data-goal-edit]')) {
+    editing = { kind: 'goal' };
+    $('etitle').textContent = 'Monthly passive income target';
+    $('eerr').hidden = true;
+    const goal = S.goal || S.goalOutlook;
+    const currency = goal?.currency || S.base;
+    $('efields').innerHTML = `<div class="field"><label for="goal-amount">Monthly amount</label>
+      <input id="goal-amount" type="number" step="any" min="0.01" value="${esc(goal?.target ?? goal?.targetMonthly ?? '')}"></div>
+      <div class="field"><label for="goal-currency">Currency</label><select id="goal-currency">
+      ${currencyOptions(currency).map(c => `<option value="${esc(c)}" ${c === currency ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>`;
+    $('esave').hidden = false; $('esheet').hidden = false; $('goal-amount').focus();
+    return;
+  }
   // Which month is being read. The whole state comes back for it, so every tab stays in step.
   const mo = e.target.closest('[data-month]');
   if (mo) {
@@ -2098,7 +2435,13 @@ document.body.addEventListener('click', async (e) => {
 });
 
 (async () => {
-  try { S = await api('/api/state'); draw(); }
+  try {
+    S = await api('/api/state'); draw();
+    const requested = (window.location?.search ? new URLSearchParams(window.location.search).get('view') : '') || tg?.initDataUnsafe?.start_param;
+    if (TABS.includes(requested)) selectTab(requested);
+    else if (requested === 'compare') openCompare();
+    else if (requested === 'add') openSheet();
+  }
   catch (err) {
     document.querySelector('.wrap').innerHTML =
       `<div class="card"><div class="empty">${esc(err.message)}<br><br>Open this from the button in your Pocket chat.</div></div>`;

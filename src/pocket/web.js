@@ -21,6 +21,9 @@ import { verifyInitData } from '../miniapp.js';
 import { VERSION } from './version.js';
 import * as fx from '../fx.js';
 import * as store from './store.js';
+import { goalSummary } from './goal.js';
+import { depositOptions, compareDeposit } from './scenarios.js';
+import { cleanFunding, convertFunding } from './funding.js';
 import {
   netWorth, monthOf, goalProgress, interestPicture, debtVsInvesting,
   parseEntry, ACCOUNT_KINDS, PAYOUT_KINDS, isLiability, forecastRange, depositProgress,
@@ -91,14 +94,25 @@ export function spanFor(monthKey, now = Date.now()) {
 /** Everything the page draws, from data already loaded. Pure on purpose: no database, no clock
  *  of its own, no network — so the entire payload the browser receives can be built from
  *  fixtures and checked, which is how the drawing code gets tested at all. */
-export function buildState({ base = 'EUR', table, monthKey, accounts = [], spanFlows = [], subs = [], goal = null, milestone = null, events = { years: 10, list: [] }, history = [], basis = {}, now = Date.now() }) {
+export function buildState(inputs) {
+  return pocketModel(inputs, { view: 'app' });
+}
+
+export function previewDeposit(inputs, assumptions) {
+  return pocketModel(inputs, { view: 'comparison', assumptions });
+}
+
+function pocketModel({ base = 'EUR', table, monthKey, accounts = [], spanFlows = [], subs = [], goal = null, milestone = null, events = { years: 10, list: [] }, history = [], basis = {}, now = Date.now() }, request) {
   const { w, strip, span } = spanFor(monthKey, now);
   const flows = spanFlows.filter((f) => f.ts >= w.from && f.ts <= w.to);
 
   // Without rates nothing can be totalled honestly, so the page is told so rather than being
   // handed numbers that quietly exclude two of three currencies.
-  if (!table) {
-    return { base, ratesAvailable: false, accounts, flows, subs: { rows: [] }, goal, milestone, kinds: ACCOUNT_KINDS, events: events.list };
+  if (!table?.rates) {
+    if (request.view === 'comparison') throw new Error('Exchange rates are unavailable.');
+    const goalOutlook = goalSummary({ goal, base, accounts, now, table: null });
+    if (request.view === 'goal') return goalOutlook;
+    return { base, ratesAvailable: false, goalOutlook, currencyCodes: [...fx.KNOWN_CURRENCIES], depositOptions: [], accounts, flows, subs: { rows: [] }, goal, milestone, kinds: ACCOUNT_KINDS, events: events.list };
   }
 
   // Sanitised here rather than trusted from the caller: a plan piece stored before pieces had a
@@ -129,7 +143,22 @@ export function buildState({ base = 'EUR', table, monthKey, accounts = [], spanF
   const cur = w.key === nowWindow.key ? m
     : monthOf(withSource(spanFlows).concat(landed(spanSched)), table, base, nowWindow);
   const ip = interestPicture(accounts, table, base, now);
-  const g = goalProgress(cur.passive, goal);
+  const confirmedFlows = spanFlows.filter((f) => f.dir === 'in' && f.passive
+    && f.ts >= nowWindow.from && f.ts <= now);
+  const confirmed = monthOf(withSource(confirmedFlows), table, base, nowWindow);
+  const goalCurrency = goal?.currency || base;
+  const goalUnitInBase = fx.toBase(1, goalCurrency, table);
+  const targetInBase = goalUnitInBase == null ? null : (goal?.monthly || 0) * goalUnitInBase;
+  const g = goalUnitInBase == null ? null : goalProgress(confirmed.passive / goalUnitInBase, goal);
+  const contractual = contractedIncome(accounts.filter((a) => !a.startsAt || a.startsAt <= now), now);
+  const convertRows = (rows, field) => rows.map((r) => ({ ...r, inBase: fx.toBase(r[field], r.currency, table) }));
+  const streams = convertRows(contractual.streams.filter((r) => !r.liability), 'perYear');
+  const owed = convertRows(contractual.streams.filter((r) => r.liability), 'perYear');
+  const contracted = {
+    streams, owed, lumps: convertRows(contractual.lumps.filter((r) => !r.liability), 'total'),
+    perMonth: streams.reduce((sum, r) => sum + (r.inBase || 0), 0) / 12,
+    owedPerMonth: owed.reduce((sum, r) => sum + (r.inBase || 0), 0) / 12,
+  };
   const invested = netWorth(accounts.filter((a) => ['portfolio', 'deposit'].includes(a.kind)), table, base, now).total;
 
   // Each holding, at the rate it actually pays. `untilYear` is when a certificate's term runs out,
@@ -153,6 +182,7 @@ export function buildState({ base = 'EUR', table, monthKey, accounts = [], spanF
       // "the deposits are paying the loan" can appear at all.
       ratePct: a.kind === 'portfolio' ? (plan.yieldPct || 0) : 0,
       untilYear: a.kind === 'deposit' ? yearOf(a.endsAt) : null,
+      unlockAt: a.kind === 'deposit' ? a.endsAt : null,
     }))
     .filter((b) => b.capital != null && b.capital > 0);
 
@@ -172,6 +202,8 @@ export function buildState({ base = 'EUR', table, monthKey, accounts = [], spanF
   // — by pressing "Start from what I hold" or adding a piece by hand — `holdingId` says so, and
   // the automatic version stands down for that account.
   const explicitHoldingIds = new Set(plan.list.filter((e) => e.holdingId).map((e) => e.holdingId));
+  const plannedPropertyIds = new Set(plan.list.filter((e) => e.kind === 'asset' && e.holdingId).map((e) => e.holdingId));
+  const linkedRentIds = new Set(plan.list.filter((e) => e.kind === 'income' && e.holdingId).map((e) => e.holdingId));
 
   // WHAT HE OWNS THAT THE PLAN IS NOT COUNTING, said out loud.
   //
@@ -181,19 +213,32 @@ export function buildState({ base = 'EUR', table, monthKey, accounts = [], spanF
   // holds 51,852 while the Plan tab opens at 1,852, and nothing anywhere accounts for the 50,000
   // between them. Named here, printed there.
   const planMissing = accounts
-    .filter((a) => a.kind === 'property' && a.value > 0 && !explicitHoldingIds.has(a.id))
+    .filter((a) => a.kind === 'property' && a.value > 0 && !plannedPropertyIds.has(a.id))
     .map((a) => ({ label: a.label || a.kind, inBase: fx.toBase(a.value, a.currency, table) }))
     .filter((m) => m.inBase != null);
-  const autoFlows = accounts
-    .filter((a) => ['deposit', 'loan', 'card'].includes(a.kind) && !explicitHoldingIds.has(a.id))
-    .map((a) => ({ a, flow: holdingFlow(a, now) }))
-    .filter(({ flow }) => flow)
-    .map(({ a, flow }) => cleanEvent({ ...flow, id: `auto:${a.id}`, atYear: 1, untilYear: yearOf(a.endsAt), auto: true }));
+  // Older plans contain free-text rent lines without a link to the flat. Preserve them.
+  // An unlinked active income might already represent this rent, even if entered in euro.
+  const unlinkedIncome = plan.list.filter((e) => e.kind === 'income' && !e.holdingId && (!e.funding || e.funding.mode === 'owned')
+    && (!e.untilDate || e.untilDate >= now));
+  const rentsToReview = [];
+  const autoFlows = [];
+  for (const a of accounts) {
+    if (!['deposit', 'loan', 'card', 'property'].includes(a.kind)) continue;
+    if ((a.kind === 'property' ? linkedRentIds : explicitHoldingIds).has(a.id)) continue;
+    const flow = holdingFlow(a, now);
+    if (!flow) continue;
+    if (a.kind === 'property' && unlinkedIncome.some((e) => !e.atDate || !a.endsAt || e.atDate <= a.endsAt)) {
+      rentsToReview.push(a.label || 'Property');
+      continue;
+    }
+    autoFlows.push(cleanEvent({ ...flow, id: `auto:${a.id}`, atYear: 1,
+      atDate: a.startsAt, untilDate: a.endsAt, auto: true }, now));
+  }
 
   // Hoisted out of the return object so `milestone` and `advice` below can both read it — the
   // Goal tab's "when do I have enough" and the Plan tab's "when do I reach the goal" are now
   // answers read off the SAME forecast, never two pieces of arithmetic that could disagree.
-  const forecast = forecastRange({
+  const forecastInputs = {
     // Not one lump at one rate any more.
     startCapital: 0,
     startBuckets: planBuckets,
@@ -202,6 +247,7 @@ export function buildState({ base = 'EUR', table, monthKey, accounts = [], spanF
       .map((e) => ({
         ...e,
         amount: fx.toBase(e.amount, e.currency, table),
+        funding: convertFunding(e.funding, (amount) => fx.toBase(amount, e.currency, table)),
         sellFor: e.sellFor == null ? null : fx.toBase(e.sellFor, e.currency, table),
       }))
       // No rate, no amount. Excluded and named above, never passed through as though the
@@ -211,21 +257,39 @@ export function buildState({ base = 'EUR', table, monthKey, accounts = [], spanF
     years: Number(plan.years) || 10,
     // HIS number, not one this file made up.
     yieldPct: plan.yieldPct || 0,
-    goalMonthly: goal?.monthly || 0,
+    goalMonthly: targetInBase || 0,
     // "It is now September 2026 and I didn't even start to save this 1K" — year one is the
     // calendar year already under way, not a fresh twelve months starting today.
     now,
-  });
+  };
+  const relevantCurrencies = [goalCurrency, ...plan.list.map((e) => e.currency),
+    ...accounts.filter((a) => a.value > 0).map((a) => a.currency), ...confirmedFlows.map((f) => f.currency)];
+  if (plan.useMeasured) {
+    for (const f of [...spanFlows, ...landed(spanSched)]) {
+      if (f.ts >= nowWindow.from && f.ts <= nowWindow.to) relevantCurrencies.push(f.currency);
+    }
+  }
+  const missingCurrencies = [...new Set(relevantCurrencies.filter((c) => fx.toBase(1, c, table) == null))].sort();
+  if (request.view === 'comparison') {
+    if (missingCurrencies.length) throw new Error('Missing exchange rates for ' + missingCurrencies.join(', ') + '.');
+    return compareDeposit({ forecastInputs, accounts, events: plan.list, table, base, now }, request.assumptions);
+  }
+  const forecast = forecastRange(forecastInputs);
+  const goalOutlook = goalSummary({ goal, base, accounts, now, table, missingCurrencies,
+    confirmed: confirmed.passive, contracted: contracted.perMonth, forecastInputs, displayed: forecast.mid, rentsToReview });
+  if (request.view === 'goal') return goalOutlook;
 
   return {
     base,
     ratesAvailable: true,
+    depositOptions: depositOptions({ accounts, events: plan.list, now }),
+    goalOutlook,
     ratesAge: fx.rateAge(table),
     kinds: ACCOUNT_KINDS,
     payoutKinds: PAYOUT_KINDS,
     // The edit form offers a list rather than a free text box on purpose: typing "EGY" into a
     // currency field would fall back to the base and silently move an Egyptian holding to euro.
-    currencies: [...fx.KNOWN_CURRENCIES],
+    currencyCodes: [...fx.KNOWN_CURRENCIES],
     liabilityKinds: ACCOUNT_KINDS.filter(isLiability),
     month: m,
     // Which month is on screen, and the year behind it. `from` travels with each one so the
@@ -329,18 +393,7 @@ export function buildState({ base = 'EUR', table, monthKey, accounts = [], spanF
     })(),
     // Contracted, NOT counted. Kept apart from the measured passive figure on purpose: a
     // promise is not income, and the goal only ever counts what actually landed.
-    contracted: (() => {
-      const c = contractedIncome(accounts, now);
-      const conv = (rows, field) => rows.map((r) => ({ ...r, inBase: fx.toBase(r[field], r.currency, table) }));
-      const streams = conv(c.streams.filter((r) => !r.liability), 'perYear');
-      const owed = conv(c.streams.filter((r) => r.liability), 'perYear');
-      return {
-        streams, owed,
-        lumps: conv(c.lumps.filter((r) => !r.liability), 'total'),
-        perMonth: streams.reduce((n, r) => n + (r.inBase || 0), 0) / 12,
-        owedPerMonth: owed.reduce((n, r) => n + (r.inBase || 0), 0) / 12,
-      };
-    })(),
+    contracted,
     // WHAT THE CURRENCY ITSELF IS DOING TO HIM. Nine tenths of what he owns is in a currency he
     // does not spend, and until now the app could convert that money without ever saying what
     // holding it had cost or made him.
@@ -363,7 +416,7 @@ export function buildState({ base = 'EUR', table, monthKey, accounts = [], spanF
     })(),
     payFirst: debtVsInvesting(accounts, { expectedYieldPct: 7, now }).filter((d) => d.payFirst),
     goal: g && {
-      ...g,
+      ...g, targetInBase,
       // Split by where it comes from, in a FIXED order so a source never changes colour when
       // another one appears or disappears — and each source carries BOTH numbers.
       //
@@ -374,13 +427,13 @@ export function buildState({ base = 'EUR', table, monthKey, accounts = [], spanF
       // first is in the headline figure.
       sources: (() => {
         const contractedBy = {};
-        for (const r of contractedIncome(accounts, now).streams) {
+        for (const r of contractual.streams) {
           if (r.liability) continue;
           const v = fx.toBase(r.perYear, r.currency, table);
           if (v == null) continue;
-          contractedBy[r.category] = (contractedBy[r.category] || 0) + v / 12;
+          contractedBy[r.category] = (contractedBy[r.category] || 0) + v / 12 / goalUnitInBase;
         }
-        const arrivedBy = Object.fromEntries((cur.passiveByCategory || []).map((x) => [x.category, x.amount]));
+        const arrivedBy = Object.fromEntries(confirmed.passiveByCategory.map((x) => [x.category, x.amount / goalUnitInBase]));
         const all = [...new Set([...Object.keys(arrivedBy), ...Object.keys(contractedBy)])];
         return all.map((category) => {
           const amount = arrivedBy[category] || 0;
@@ -471,21 +524,30 @@ export function buildState({ base = 'EUR', table, monthKey, accounts = [], spanF
 }
 
 /** The same payload, with the data fetched. Everything it does beyond loading is in buildState. */
-async function state(monthKey) {
+export async function loadStateInputs(monthKey, { recordRates = true } = {}) {
+  const now = Date.now();
   const base = config.baseCurrency || 'EUR';
   let table = null;
   try { table = await fx.rates(base); } catch (e) { table = null; }
 
-  const { span } = spanFor(monthKey);
+  const { span } = spanFor(monthKey, now);
   // One snapshot a day, so that in a month there is something to compare today against. Never
   // allowed to break a page load — a rate the app failed to file away is not worth an error.
-  if (table) store.recordRates(table).catch((e) => console.error('[pocket] rate snapshot:', e.message));
+  if (recordRates && table) store.recordRates(table).catch((e) => console.error('[pocket] rate snapshot:', e.message));
   const [accounts, spanFlows, subs, goal, milestone, events, history, basis] = await Promise.all([
-    store.accounts(), store.flows(span), store.subs(), store.getGoal(), store.getMilestone(), store.getPlanEvents(),
-    table ? store.rateHistory().catch(() => []) : Promise.resolve([]),
-    store.getFxBasis().catch(() => ({})),
+    store.accounts(), store.flows(span), store.subs(), store.getGoal(), recordRates ? store.getMilestone() : null, store.getPlanEvents(),
+    recordRates && table ? store.rateHistory().catch(() => []) : [],
+    recordRates ? store.getFxBasis().catch(() => ({})) : {},
   ]);
-  return buildState({ base, table, monthKey, accounts, spanFlows, subs, goal, milestone, events, history, basis });
+  return { base, table, monthKey, accounts, spanFlows, subs, goal, milestone, events, history, basis, now };
+}
+
+async function state(monthKey) {
+  return buildState(await loadStateInputs(monthKey));
+}
+
+export async function readGoalOutlook() {
+  return pocketModel(await loadStateInputs(undefined, { recordRates: false }), { view: 'goal' });
 }
 
 export function startWeb(port = process.env.PORT || 3000) {
@@ -497,6 +559,11 @@ export function startWeb(port = process.env.PORT || 3000) {
         const html = await readFile(fileURLToPath(new URL('./app.html', import.meta.url)), 'utf8');
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
         return res.end(html);
+      }
+      if (url.pathname === '/funding-ui.js' && req.method === 'GET') {
+        const script = await readFile(new URL('./funding-ui.js', import.meta.url), 'utf8');
+        res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' });
+        return res.end(script);
       }
       // Open on purpose and carries no data: "which build is actually serving" has to be
       // answerable without opening Telegram, or a deploy that never arrived looks like a bug.
@@ -514,6 +581,16 @@ export function startWeb(port = process.env.PORT || 3000) {
 
         if (url.pathname === '/api/state') return json(res, 200, await state(asked()));
 
+        if (url.pathname === '/api/compare' && req.method === 'POST') {
+          const inputs = await loadStateInputs(asked(), { recordRates: false });
+          try {
+            const comparison = previewDeposit(inputs, await readBody(req));
+            return json(res, 200, comparison);
+          } catch (err) {
+            return json(res, 400, { error: err.message });
+          }
+        }
+
         if (url.pathname === '/api/entry' && req.method === 'POST') {
           const body = await readBody(req);
           // The SAME parser the bot uses, so a line typed in chat and a line typed in the app
@@ -529,7 +606,12 @@ export function startWeb(port = process.env.PORT || 3000) {
 
         if (url.pathname === '/api/goal' && req.method === 'POST') {
           const body = await readBody(req);
-          await store.setGoal({ monthly: Number(body.monthly) || 0, currency: body.currency || config.baseCurrency });
+          const amount = Number(body.monthly);
+          const currency = String(body.currency || config.baseCurrency || 'EUR').toUpperCase();
+          if (body.monthly == null || String(body.monthly).trim() === '' || !Number.isFinite(amount) || amount < 0 || !fx.isKnownCurrency(currency)) {
+            return json(res, 400, { error: 'Enter a valid monthly target and currency.' });
+          }
+          await store.setGoal({ monthly: amount, currency });
           return json(res, 200, await state(asked()));
         }
 
@@ -552,12 +634,24 @@ export function startWeb(port = process.env.PORT || 3000) {
             await store.setPlanEvents(planTemplate(await store.accounts(), await store.subs()));
             return json(res, 200, await state(asked()));
           }
-          if (body.remove) await store.removePlanEvent(String(body.remove));
+          if (body.remove) {
+            if (!await store.removePlanEvent(String(body.remove))) return json(res, 404, { error: 'This plan item no longer exists.' });
+          }
           else if (body.years) await store.setPlanYears(Number(body.years));
           else if (body.useMeasured !== undefined) await store.setPlanBase(body.useMeasured);
           else if (body.yieldPct !== undefined) await store.setPlanYield(body.yieldPct);
-          else if (body.edit) await store.updatePlanEvent(String(body.edit), body.patch || {});
-          else await store.addPlanEvent(body);
+          else {
+            const item = body.edit ? body.patch : body;
+            if (!item || !Object.keys(item).length) return json(res, 400, { error: 'Enter a plan change first.' });
+            if (item.funding != null) {
+              try { cleanFunding(item.funding); }
+              catch (err) { return json(res, 400, { error: err.message }); }
+            }
+            if (body.edit) {
+              const updated = await store.updatePlanEvent(String(body.edit), item);
+              if (!updated) return json(res, 404, { error: 'This plan item no longer exists.' });
+            } else await store.addPlanEvent(item);
+          }
           return json(res, 200, await state(asked()));
         }
 
@@ -684,6 +778,7 @@ export function startWeb(port = process.env.PORT || 3000) {
       res.writeHead(404, { 'Content-Type': 'text/plain' });
       res.end('Not found');
     } catch (err) {
+      if (err.statusCode === 400 || err.statusCode === 409) return json(res, err.statusCode, { error: err.message });
       console.error('[pocket/web]', err);
       json(res, 500, { error: err.message });
     }

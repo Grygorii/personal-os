@@ -97,6 +97,17 @@ const events = {
 const html = readFileSync(new URL('../src/pocket/app.html', import.meta.url), 'utf8');
 const script = html.match(/<script>([\s\S]*?)<\/script>/g).pop().replace(/^<script>|<\/script>$/g, '');
 
+// Check what a returning owner actually sees before tapping anything. Rendering each panel
+// in the DOM shim alone also passes when Goal has accidentally been hidden behind Month.
+const selectedTabs = [...html.matchAll(/<button\b[^>]*\brole="tab"[^>]*>/g)]
+  .map(([tag]) => tag).filter((tag) => tag.includes('aria-selected="true"'));
+const visiblePanels = [...html.matchAll(/<div\b[^>]*\bid="p-([^"]+)"[^>]*>/g)]
+  .filter(([tag]) => !/\bhidden\b/.test(tag)).map(([, panel]) => panel);
+if (selectedTabs.length !== 1 || !selectedTabs[0].includes('data-tab="goal"')
+  || visiblePanels.length !== 1 || visiblePanels[0] !== 'goal') {
+  fail('Goal must be the one selected tab and the one visible panel on first open');
+}
+
 // ---- `hidden` LOSES TO ANY AUTHOR `display` RULE ----
 //
 // A class that sets `display:` beats the browser's own `[hidden]` styling, so an element the code
@@ -919,10 +930,16 @@ function must(el, panel, needles, label) {
   if (!(S.contracted.perMonth > 0 && S.contracted.perMonth < 0.5)) fail('fixture sanity: this should be real money that rounds to nothing');
   const el = render(S, 'money too small to round to a whole unit');
   if (el) {
-    const goal = el('p-goal').innerHTML;
-    if (/>0 EUR</.test(goal)) fail('real money must never print as a bare "0 EUR" — that is the line he called weird');
-    if (!goal.includes('under 1 EUR')) fail('money that rounds away has to say so, not disappear into a zero');
-    if (goal.includes('About under 1 EUR a month is scheduled')) fail('and it must not turn the headline sentence into broken prose');
+    const goalHtml = el('p-goal').innerHTML;
+    // Nothing was recorded in the fixture, but the small contracted coupon is real.
+    // Each number needs its own assertion now that both appear on the home screen.
+    if (!/<dt>Contracted monthly average<\/dt><dd>under 1 EUR<\/dd>/.test(goalHtml)) {
+      fail('contracted income that rounds below one must remain visible as under 1 EUR');
+    }
+    if (!/<dt>Recorded this month<\/dt><dd>0 EUR<\/dd>/.test(goalHtml)) {
+      fail('a projected coupon must never appear in the confirmed receipts figure');
+    }
+    if (goalHtml.includes('About under 1 EUR a month is scheduled')) fail('the headline must read as a sentence');
   }
 }
 

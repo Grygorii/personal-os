@@ -17,10 +17,11 @@
 
 import { connect, rawCol as col } from '../db.js';
 import { config } from '../config.js';
-import { poll, setCommands, sendKeyboard, sendInline, setMenuButton } from '../telegram.js';
+import { poll, setCommands, setMenuButton } from '../telegram.js';
 import * as bot from './bot.js';
 import { ensureIndexes } from './store.js';
 import { startWeb } from './web.js';
+import { scheduleAlerts } from './alerts.js';
 import { VERSION } from './version.js';
 
 process.on('unhandledRejection', (reason) => {
@@ -51,10 +52,14 @@ async function main() {
   console.log(`[boot] ${VERSION} · db=${config.dbName} · base=${config.baseCurrency}`);
 
   await setCommands([
+    { command: 'goal', description: '🎯 When your plan reaches the target' },
+    { command: 'open', description: '📊 Open Pocket' },
+    { command: 'compare', description: 'Compare deposit choices' },
+    { command: 'add', description: '➕ Add an entry' },
+    { command: 'alerts', description: 'Manage decision reminders' },
     { command: 'month', description: '💶 In, out, and what is left' },
     { command: 'worth', description: '🏦 What you own, in one currency' },
     { command: 'subs', description: '🔁 What you subscribe to, per year' },
-    { command: 'goal', description: '🎯 Passive income, and how far' },
     { command: 'backup', description: '💾 Everything, as a file' },
     { command: 'help', description: '❓ Everything I understand' },
   ]);
@@ -74,13 +79,7 @@ async function main() {
     console.warn('[pocket] no public URL — generate a domain in Railway, or set POCKET_URL.');
   }
 
-  await sendKeyboard(`Pocket is up. Totals in ${config.baseCurrency}.`, bot.KEYBOARD).catch(() => {});
-  // And an inline button, which signs reliably everywhere, so there is a second way in that
-  // does not depend on the menu button having been picked up yet.
-  if (config.pocketUrl) {
-    await sendInline('Tap to open Pocket — or use the Menu button next to the message box.',
-      [[{ text: '📊 Open Pocket', webApp: config.pocketUrl }]]).catch(() => {});
-  }
+  try { scheduleAlerts(); } catch (err) { console.error('[pocket] reminders unavailable:', err.message); }
   await poll(bot.route);
 }
 

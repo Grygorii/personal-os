@@ -8,19 +8,21 @@
 // Single user, like the steward. It holds his household's finances and has no business being
 // open to anybody.
 
-import { send, sendLong, sendKeyboard, sendDocument } from '../telegram.js';
+import { send, sendLong, sendKeyboard, sendInline, sendDocument } from '../telegram.js';
 import { config } from '../config.js';
 import * as fx from '../fx.js';
 import * as store from './store.js';
-import { netWorth, monthOf, goalProgress, yearsToGoal, ACCOUNT_KINDS, parseEntry, interestPicture, debtVsInvesting, isLiability, subPerYear, subsSummary } from './money.js';
+import { readGoalOutlook } from './web.js';
+import { alertPreference } from './alerts.js';
+import { netWorth, monthOf, ACCOUNT_KINDS, parseEntry, interestPicture, debtVsInvesting, isLiability, subPerYear, subsSummary } from './money.js';
 
 const BASE = () => (config.baseCurrency || 'EUR');
 const fmt = (n, cur = BASE()) =>
   n == null ? '—' : `${Number(n).toLocaleString(undefined, { maximumFractionDigits: 0 })} ${cur}`;
 
 export const KEYBOARD = [
-  ['💶 Month', '🏦 Worth'],
-  ['🎯 Goal', '➕ Add'],
+  ['🎯 Goal', '📊 Open Pocket'],
+  ['➕ Add', '💶 Month', '🏦 Worth'],
 ];
 const stripIcon = (s) => String(s || '').replace(/^[^\p{L}\p{N}/]+/u, '').trim();
 
@@ -96,36 +98,51 @@ async function cmdWorth() {
   return out.join('\n');
 }
 
-async function cmdGoal() {
-  const goal = await store.getGoal();
-  if (!goal?.monthly) return 'No goal set. "goal 2000" = 2,000 a month in passive income.';
-  const t = await table();
-  if (!t) return "Can't reach the exchange rates right now.";
-  const w = monthWindow();
-  const m = monthOf(await store.flows(w), t, BASE(), w);
-  const g = goalProgress(m.passive, goal);
-  const accounts = await store.accounts();
-  const invested = netWorth(accounts.filter((a) => ['portfolio', 'deposit'].includes(a.kind)), t, BASE()).total;
-
-  const out = [
-    `${fmt(g.now, g.currency)} of ${fmt(g.target, g.currency)} a month — ${g.pct.toFixed(1)}%`,
-    `Gap: ${fmt(g.gap, g.currency)} a month`,
+export function formatGoal(outlook) {
+  if (outlook.status === 'no-goal') return 'Set your monthly passive income target. For example, send “goal 2000 EUR”.';
+  if (outlook.status === 'rates-unavailable') return 'Exchange rates are unavailable. Try /goal again when Pocket can convert your plan.';
+  if (outlook.status === 'incomplete-rates') return `The forecast needs exchange rates for ${outlook.missingCurrencies.join(', ')}. Try /goal again when those rates are available.`;
+  const money = n => fmt(n, outlook.currency);
+  const lines = [
+    `Passive income target · ${money(outlook.targetMonthly)}/month`,
+    `Scheduled from current holdings · ${money(outlook.contractedMonthly)}/month on average`,
+    `Recorded this month · ${money(outlook.confirmedMonthly)}`,
+    '',
   ];
-
-  const y = yearsToGoal({ invested, monthlyContribution: Math.max(0, m.surplus), goalMonthly: goal.monthly });
-  if (y?.fastest != null) {
-    out.push('', 'At what you saved this month:');
-    for (const s of y.scenarios) {
-      out.push(`  ${s.yieldPct.toFixed(1)}% yield → needs ${fmt(s.capitalNeeded)} · ${s.years == null ? 'not reachable' : `${s.years} years`}`);
+  if (outlook.firstYear == null) {
+    lines.push(`Your saved plan stays below the target through ${outlook.throughYear}.`);
+  } else {
+    lines.push(`First year-end above or at target · ${outlook.firstYear} (${money(outlook.firstMonthly)}/month)`);
+    if (outlook.dropYear != null) {
+      lines.push(`Below target again · ${outlook.dropYear} (${money(outlook.dropMonthly)}/month)`);
+      if (outlook.lostIncomeSources.length) lines.push(`Income ending around then · ${outlook.lostIncomeSources.join(', ')}`);
+    } else {
+      lines.push(`At target through the last projected year, ${outlook.throughYear}.`);
     }
-    // A range with its assumptions attached, never a date. The whole point of not being the
-    // 31-year projection he was shown.
-    out.push('', `So roughly ${y.fastest}–${y.slowest} years, and that assumes ${y.assumes}.`);
-    out.push('Saving more moves this far faster than picking better does.');
-  } else if (y) {
-    out.push('', 'With nothing being saved each month, this goal is not reachable. The savings rate is the lever, not the returns.');
   }
-  return out.join('\n');
+  if (outlook.shortfallYears.length) lines.push(`Projected cash shortfall · ${outlook.shortfallYears.join(', ')}`);
+  if (outlook.assumptions) lines.push('', `Assumes ${outlook.assumptions}.`);
+  lines.push('Use /compare to explore a deposit decision.');
+  return lines.join('\n');
+}
+
+const ADD_HINT = 'Send “out 18.50 groceries”, “in 250 EUR rent”, or “add deposit 5000 EUR savings”.';
+async function openPocket(view, chatId) {
+  if (!config.pocketUrl) {
+    if (view === 'add') return ADD_HINT;
+    return 'The Mini App needs its public address configured. You can still use /goal, /month and /add here.';
+  }
+  const url = new URL(config.pocketUrl);
+  const actions = {
+    goal: ['Open your passive income plan.', 'Open Pocket'],
+    compare: ['Compare choices for a maturing deposit.', 'Compare choices'],
+    month: ['Review the month and confirm payments that arrived.', 'Open month'],
+    add: [ADD_HINT, 'Add in Pocket'],
+  };
+  url.searchParams.set('view', view);
+  const [message, label] = actions[view];
+  await sendInline(message, [[{ text: label, webApp: url.toString() }]], chatId);
+  return null;
 }
 
 async function cmdSubs() {
@@ -189,7 +206,10 @@ What you subscribe to:
   month    — in, out, surplus, where it went
   worth    — net worth in ${'{base}'}, and what currency it's really in
   goal 2000 — target monthly passive income
-  goal     — how far along, and honestly how long
+  goal     — your forecast, first crossing and any later drop
+  open     — open the Mini App
+  compare  — compare deposit choices
+  alerts   — manage decision reminders
   backup   — everything, as a file, into this chat
 
 Everything is stored in the currency it's actually in. Nothing is converted until it's shown.`;
@@ -199,10 +219,18 @@ export async function handle(text, chatId) {
   if (!s) return null;
   const low = s.toLowerCase();
 
-  if (/^\/?(start|help)\b/.test(low)) {
+  if (/^\/?start\b/.test(low)) {
+    await sendKeyboard('Track your passive income goal, review this month or record a payment. Use /alerts to manage reminders.', KEYBOARD, chatId);
+    return openPocket('goal', chatId);
+  }
+  if (/^\/?help\b/.test(low)) {
     await sendKeyboard(HELP.replace('{base}', BASE()), KEYBOARD, chatId);
     return null;
   }
+  if (/^\/?add$/.test(low)) return openPocket('add', chatId);
+  if (/^\/?compare$/.test(low)) return openPocket('compare', chatId);
+  if (/^\/?open(?: pocket| month)?$/.test(low)) return openPocket(low.endsWith('month') ? 'month' : 'goal', chatId);
+  if (/^\/?alerts\b/.test(low)) return alertPreference(low.split(/\s+/).slice(1).join(' '));
   if (/^\/?(month|spending|income)\b/.test(low)) return cmdMonth();
   if (/^\/?(worth|net worth|accounts?)\b/.test(low)) return cmdWorth();
   if (/^\/?subs(criptions?)?$/.test(low)) return cmdSubs();
@@ -225,7 +253,8 @@ export async function handle(text, chatId) {
     const g = await store.setGoal({ monthly: Number(m[1].replace(',', '.')), currency: m[2] || BASE() });
     return `Goal set: ${fmt(g.monthly, g.currency)} a month in passive income.\n\nSay "goal" any time for how far along you are.`;
   }
-  if (/^\/?goal\b/i.test(low)) return cmdGoal();
+  if (/^\/?goal$/.test(low)) return formatGoal(await readGoalOutlook());
+  if (/^\/?goal\b/.test(low)) return 'To set a target, send “goal 2000 EUR”. Use /goal to see your existing plan.';
 
   // One parser, tested, shared by both shapes. It decides in code whether a three-letter word
   // is a currency, because "salary" is not one.

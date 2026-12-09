@@ -286,17 +286,31 @@ export async function setPlanBase(useMeasured) {
   return !!useMeasured;
 }
 
+async function rentalLinkFilter(event) {
+  if (event.kind !== 'income' || event.funding?.mode !== 'owned' || !event.holdingId) return null;
+  const exists = await col('accounts').findOne({ id: event.holdingId, kind: 'property' }, { projection: { _id: 1 } });
+  if (!exists) throw Object.assign(new Error('Choose a property that is still in Worth.'), { statusCode: 400 });
+  return { list: { $not: { $elemMatch: { kind: 'income', holdingId: event.holdingId, id: { $ne: event.id } } } } };
+}
+
 export async function updatePlanEvent(id, patch) {
-  const doc = await col('settings').findOne({ _id: 'plan' });
-  const list = (Array.isArray(doc?.list) ? doc.list : []);
-  const i = list.findIndex((e) => e.id === String(id || ''));
-  if (i < 0) return null;
-  // Merge then sanitise, the same way an account or a flow is edited: cleaning the fragment
-  // alone would drop every field the fragment did not mention.
-  const clean = cleanEvent({ ...list[i], ...patch, id: list[i].id });
-  list[i] = clean;
-  await col('settings').updateOne({ _id: 'plan' }, { $set: { list } });
-  return clean;
+  const plan = col('settings');
+  const key = String(id || '');
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const doc = await plan.findOne({ _id: 'plan', 'list.id': key }, { projection: { 'list.$': 1 } });
+    const original = doc?.list?.[0];
+    if (!original) return null;
+    const clean = cleanEvent({ ...original, ...patch, id: original.id });
+    // Replace this exact version of the piece, preserving concurrent edits to other rentals.
+    const linkFilter = await rentalLinkFilter(clean);
+    const filter = linkFilter ? { _id:'plan', list:original, $and:[linkFilter] } : { _id:'plan', list:original };
+    const result = await plan.updateOne(filter, { $set: { 'list.$[piece]': clean } }, { arrayFilters: [{ 'piece.id': key }] });
+    if (!result.matchedCount && linkFilter && await plan.findOne({ _id:'plan', $nor:[linkFilter] }, { projection: { _id: 1 } })) {
+      throw Object.assign(new Error('This property already has a rent entry in the plan.'), { statusCode: 409 });
+    }
+    if (result.matchedCount) return clean;
+  }
+  throw Object.assign(new Error('This plan item changed while saving. Reopen it and try again.'), { statusCode: 409 });
 }
 
 /** Replace the whole list at once — used by the template, and only ever with his say-so. */
@@ -308,12 +322,21 @@ export async function setPlanEvents(list) {
 
 export async function addPlanEvent(e) {
   const clean = cleanEvent({ ...e, id: newId() });
-  await col('settings').updateOne({ _id: 'plan' }, { $push: { list: clean } }, { upsert: true });
+  const plan = col('settings');
+  const linkFilter = await rentalLinkFilter(clean);
+  if (linkFilter) {
+    await plan.updateOne({ _id:'plan' }, { $setOnInsert: { list: [] } }, { upsert: true });
+    const result = await plan.updateOne({ _id:'plan', ...linkFilter }, { $push: { list: clean } });
+    if (!result.matchedCount) throw Object.assign(new Error('This property already has a rent entry in the plan.'), { statusCode: 409 });
+  } else {
+    await plan.updateOne({ _id: 'plan' }, { $push: { list: clean } }, { upsert: true });
+  }
   return clean;
 }
 
 export async function removePlanEvent(id) {
-  await col('settings').updateOne({ _id: 'plan' }, { $pull: { list: { id: String(id) } } });
+  const result = await col('settings').updateOne({ _id: 'plan' }, { $pull: { list: { id: String(id) } } });
+  return result.modifiedCount > 0;
 }
 
 export async function setPlanYears(years) {

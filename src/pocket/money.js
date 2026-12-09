@@ -15,6 +15,7 @@
 // "not converted", never as the raw number passed through, and never as zero.
 
 import { toBase, cleanCurrency, isKnownCurrency, realReturn } from '../fx.js';
+import { cleanFunding, forecastRentals } from './funding.js';
 
 /** An id that is unique even twice in the same millisecond.
  *
@@ -727,6 +728,7 @@ export function cleanEvent(e, now = Date.now()) {
     untilYear: untilDate != null ? Math.max(atYear, yearOfDay(untilDate))
       : e?.untilYear == null || !num(e.untilYear) ? null : Math.max(atYear, Math.min(60, Math.round(num(e.untilYear)))),
     kind: EVENT_KINDS.includes(e?.kind) ? e.kind : 'contribution',
+    ...(e?.kind === 'income' && e.funding ? { funding: cleanFunding(e.funding) } : {}),
     // A monthly figure for contribution/income/spending; a one-off total for a lump.
     amount: num(e?.amount),
     // AND THE CURRENCY IT IS IN.
@@ -766,7 +768,14 @@ export function cleanEvent(e, now = Date.now()) {
  *  a given year: a raise, a second rental, a child, a mortgage ending. Nothing is inferred;
  *  if he does not say something changes, nothing does, and the flat line is the honest default.
  */
-export function forecast({
+export function forecast(opts = {}) {
+  return opts.events?.some(e => e?.kind === 'income' && e.funding)
+    ? forecastRentals(opts, forecastBase, impliedRate) : forecastBase(opts);
+}
+
+function forecastBase({
+  purchases = [],
+  cutoff = null,
   startCapital = 0,
   // WHAT HE ACTUALLY HAS, each at the rate it actually pays.
   //
@@ -816,7 +825,8 @@ export function forecast({
     return (d.getUTCFullYear() - thisYear) * 12 + d.getUTCMonth();
   };
   const yearStarts = (yr) => (yr - 1) * 12 + (yr === 1 ? nowMonth : 0);
-  const yearEnds = (yr) => (yr - 1) * 12 + 11;
+  // An affordability check stops before the purchase month’s ordinary income is available.
+  const yearEnds = (yr) => cutoff != null && yr === n ? monthOfDay(cutoff) - 1 : (yr - 1) * 12 + 11;
   // How many months of a given plan year this piece is actually running. A date already behind
   // us is clamped to now: a piece dated last March does not get credited months that have been
   // and gone.
@@ -848,7 +858,9 @@ export function forecast({
   // it to consult. So a lump's own rate never compounds its own bucket: it becomes a paired,
   // automatic coupon instead — landing as ordinary cash he can then do whatever he likes with,
   // running for exactly as long as the deposit itself does. `bucketFor` holds the principal flat.
-  const evts = (Array.isArray(events) ? events : []).map((e) => cleanEvent(e, now ?? Date.now())).flatMap((e) => (
+  const evts = (Array.isArray(events) ? events : []).map((e) => cleanEvent(e, now ?? Date.now()))
+    .filter(e => cutoff == null || !['lump', 'asset'].includes(e.kind) || e.atDate == null || e.atDate <= cutoff)
+    .flatMap((e) => (
     e.kind === 'lump' && e.ratePct > 0
       ? [e, {
           ...e, id: `${e.id}:coupon`, kind: 'income', ratePct: null,
@@ -873,7 +885,7 @@ export function forecast({
       monthly: 0,
       label: b.label || null,
       held: true,
-      untilYear: b.untilYear || null,
+      untilYear: b.untilYear || null, unlockAt: b.unlockAt || null,
     });
   }
   const bucketFor = (e) => {
@@ -901,7 +913,7 @@ export function forecast({
           // Held the same way a real account is: nothing grows the principal itself. `statedRatePct`
           // is what he actually typed, kept only so the drill-down can still say "17%" rather than
           // "0%" — the rate did not disappear, it just stopped compounding.
-          held: true, statedRatePct: e.ratePct,
+          held: true, statedRatePct: e.ratePct, unlockAt: e.untilDate,
         });
       }
       return buckets.get(key);
@@ -934,7 +946,9 @@ export function forecast({
     // thing: this is a deposit, and deposits mature.
     const maturedThisYear = [];
     for (const [, b] of buckets) {
-      if (!b.untilYear || b.untilYear >= year) continue;
+      const settledBy = cutoff != null && year === n ? cutoff : Date.UTC(thisYear + year, 0, 1) - 1;
+      const unlocked = (cutoff != null || purchases.length > 0) && b.unlockAt && b.unlockAt <= settledBy;
+      if (!b.untilYear || (b.untilYear >= year && !unlocked)) continue;
       buckets.get('default').capital += b.capital;
       if (b.capital > 0 && b.label) maturedThisYear.push(b.label);
       b.capital = 0; b.untilYear = null;
@@ -943,7 +957,7 @@ export function forecast({
     // so it moves into the bucket that follows the market. Without a price it goes for whatever
     // it is carried at — no gain invented.
     const soldThisYear = [];
-    for (const e of evts.filter((x) => x.kind === 'asset' && x.sellAtYear === year)) {
+    for (const e of evts.filter((x) => x.kind === 'asset' && x.sellAtYear === year && (cutoff == null || x.sellAtDate == null || x.sellAtDate <= cutoff))) {
       const b = bucketFor(e);
       const proceeds = e.sellFor != null ? e.sellFor : b.capital;
       buckets.get('default').capital += proceeds;
@@ -963,7 +977,7 @@ export function forecast({
     // Year one is the exception: it is THIS calendar year, already partly gone by the time he
     // opens the app, so it gets `year1Months` of contributions and growth, not twelve — the
     // months he has left, not the months the year has in total.
-    const monthsThisYear = year === 1 ? year1Months : 12;
+    const monthsThisYear = cutoff != null && year === n ? Math.max(0, yearEnds(year) - yearStarts(year) + 1) : year === 1 ? year1Months : 12;
     const def = buckets.get('default');
     // THE MONTHS THE DATES SAY NEVER HAPPENED. The year machinery has already put every piece
     // starting this year into its bucket's monthly figure, at full whack. A piece that only
@@ -995,24 +1009,40 @@ export function forecast({
     // and would not let it touch the money. That is the flattering direction, and the one this
     // file is not allowed to be wrong in. Money going out now comes out of the spendable pot.
     let ranShort = false;
+    const outlays = purchases.filter(p => p.year === year && (cutoff == null || p.at <= cutoff));
+    const liquid = [def, ...[...buckets.values()].filter(b => b !== def && !b.asset && !b.untilYear)];
+    const accrued = new Map();
     let deficit = 0;
+    for (const purchase of outlays) {
+      let unpaid = purchase.outlay;
+      const beforePurchase = Math.max(0, Math.min(monthsThisYear, monthOfDay(purchase.at) - yearStarts(year)));
+      for (const b of liquid) {
+        const used = Math.min(unpaid, b.capital);
+        b.capital -= used;
+        unpaid -= used;
+        // Money spent buying the property earns its liquid rate only until the purchase month.
+        accrued.set(b, (accrued.get(b) || 0) + used * b.rate * beforePurchase / 12);
+        if (unpaid <= 0) break;
+      }
+      deficit += unpaid;
+    }
+    const purchaseDeficit = deficit;
     for (const b of buckets.values()) {
       const raw = (b === def ? b.monthly + baseMonthly : b.monthly) * monthsThisYear - (shortfall.get(b) || 0);
       // Growth always applies; only what is PUT IN is added here. A year that costs more than it
       // earns is a withdrawal, collected as a deficit and taken out of spendable money below —
       // never floored away, which is what drew a flat line under a plan that could not happen.
-      b.capital = b.capital * (1 + b.rate * monthsThisYear / 12) + Math.max(0, raw);
+      b.capital = b.capital * (1 + b.rate * monthsThisYear / 12) + (accrued.get(b) || 0) + Math.max(0, raw);
       if (raw > 0) contributedThisYear += raw;
       else deficit += -raw;
     }
-    const drawnDown = deficit;
+    const drawnDown = deficit - purchaseDeficit + outlays.reduce((total, p) => total + p.outlay, 0);
     if (deficit > 0) {
       // WHERE THE MONEY ACTUALLY COMES FROM. Ordinary money first, then anything else he could
       // reach without breaking something: cash and a portfolio are spendable, a certificate still
       // mid-term and a flat he has not sold are NOT — raiding those would be the app inventing a
       // decision he never made. The pot he can actually reach is the pot this comes out of.
-      const spendable = [def, ...[...buckets.values()].filter((b) => b !== def && !b.asset && !b.untilYear)];
-      for (const b of spendable) {
+      for (const b of liquid) {
         if (deficit <= 0) break;
         const taken = Math.min(b.capital, deficit);
         b.capital -= taken;
@@ -2325,7 +2355,7 @@ export function planTemplate(accounts = [], subs = [], now = Date.now()) {
 
   for (const a of accounts) {
     const flow = holdingFlow(a, now);
-    if (flow) add({ ...flow, atYear: 1, untilYear: planYearOf(a.endsAt, now) });
+    if (flow) add({ ...flow, ...(a.kind === 'property' ? { funding: { mode: 'owned', costs: 0 } } : {}), atYear: 1, untilYear: planYearOf(a.endsAt, now) });
 
     // The flat itself: something he owns, at what it is worth, holding its value unless he says
     // otherwise. The certificates are already in the plan's opening capital, so they are not

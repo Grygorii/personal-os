@@ -179,25 +179,11 @@ quietly wrong on every term that spans a leap day (`yearsBetween`).
 
 ## The goal
 
-`goal` reports the gap, then how long — as a **range across stated yields**, never a date.
+The Mini App opens on Goal. Telegram’s `/goal` uses the same saved holdings, plan entries and exchange rates. Both show the first calendar year that ends above the target, any later drop below it and years when the plan runs short of spendable cash. The goal calculation checks at least 15 calendar years even if the Plan table is set to five. A year-end run rate is an estimate. Confirmed receipts and contracted monthly averages have their own labels.
 
-€2,000 a month is €24,000 a year. At a sustainable 3.5% that needs about €686,000; at 7%,
-about €343,000. Those numbers are printed, so the size of the thing is never hidden behind a
-percentage bar.
+Use `/compare` to try keeping the proceeds of a maturing deposit in cash, renewing it or using it for an apartment. Change the assumptions and compare the results before changing the saved plan. A rent entry in Plan can describe an owned apartment, a cash purchase or a financed purchase. Existing entries keep their assumptions until edited.
 
-`yearsToGoal()` returns a spread with `assumes: 'income reinvested, contributions held flat, no
-tax, no inflation adjustment'` attached, and that string travels with the number wherever it is
-shown. This is deliberately the opposite of the 31-year projection quoted to the dollar that he
-was shown — same arithmetic, one optimistic yield, presented as a fact.
-
-**This is what the Telegram `/goal` command still does — the Mini App's Goal tab does not any
-more.** See "One forecast, not two" below: the Mini App now answers the same question from the
-real, per-holding forecast the Plan tab already builds, and only the bot command is left running
-`yearsToGoal()`'s hard-coded 3.5/5/7% over his holdings as one lump. Known, not yet asked for.
-
-**And the honest headline: at his stage the savings rate moves the goal far more than the
-picking does.** Going from €1,000 to €1,400 a month shortens the road by years; beating the
-index by 1% on €25,000 is worth €250 a year. `goal` says so.
+Send `/alerts on` to receive decision reminders. Use `/alerts off` to stop them. Routine Pocket restarts are silent.
 
 ## The backup
 
@@ -236,10 +222,14 @@ a price without one: it looks current.
 2. Railway → same project → **New Service** → same repo.
 3. Start command: `npm run start:pocket`.
 4. Env vars above, `DB_NAME=pocket` among them.
-5. Look for `[boot] pocket-36 · db=pocket · base=EUR`.
+5. Look for `[boot] pocket-37 · db=pocket · base=EUR`.
+
+The Pocket production service watches `src/pocket/**`, its shared source dependencies,
+and package and build configuration. When Pocket imports a new shared file, add it to
+the service’s watch paths so future edits to that file deploy automatically.
 
 **Which build is actually serving?** `GET /health` (or `/version`) answers without Telegram —
-`{"ok":true,"app":"pocket","version":"pocket-36"}`. The marker lives in `src/pocket/version.js`;
+`{"ok":true,"app":"pocket","version":"pocket-37"}`. The marker lives in `src/pocket/version.js`;
 bump it on every deploy. Kept has `GET /version` for exactly the same reason: "is my change even
 out there yet" is the first question of every deploy, and guessing at it wastes an evening.
 
@@ -288,7 +278,7 @@ apps import `rawCol`.
 
 Chat is the fastest way to **record** something and a poor way to **look** at anything: no
 tabs, no colour, no way to scan a month. So the bot keeps the typing and a Telegram Mini App
-serves the seeing — six tabs: **Month · Worth · Subs · Goal · Plan · Rates**.
+serves the seeing — six tabs: **Goal · Plan · Month · Worth · Subs · Rates**.
 
 ## Subscriptions
 
@@ -839,13 +829,7 @@ undifferentiated lump, the exact "one lump at one rate" mistake the Plan tab was
 making. Two tabs, both answering "when do I reach the goal," from two different pieces of
 arithmetic that had no reason to agree and no way to be told apart.
 
-There is one forecast now. The Goal tab's card reads `S.forecast` — the same object the Plan tab's
-"What it comes to" card reads — so the year it names is, structurally, the same year the Plan tab
-would give for the same question, built from what he actually holds (auto-credited, same as
-everywhere else) and whatever he has added himself. No new arithmetic was written for this; the
-old, separate kind was deleted. `pocket-render.mjs` checks the two tabs never disagree by
-construction: the Goal tab must name the calendar year `S.forecast.mid.goalReachedInYear` gives, not
-a year of its own.
+Goal and Plan use the same per-holding model. Goal can look beyond the displayed Plan table to find the first crossing and subsequent loss of income. The selected horizon still controls the table. Telegram reads the same goal summary as the Mini App.
 
 ### Real years, not "year 1, year 2"
 
@@ -1208,8 +1192,5 @@ rather than crushing the rest — full width on the web, essentials on the phone
   read the steward's book directly, so the two need keeping in step manually.
 - Removing or editing an account or flow works in the Mini App, but not from a Telegram message.
 - The bot itself still only knows "this month". The month strip is the app's alone.
-- The Telegram `/goal` command's "at what you saved this month" projection is still
-  `yearsToGoal()` — hard-coded 3.5/5/7%, one lump. The Mini App's Goal tab no longer works this
-  way (see "One forecast, not two"); the bot was not carried over in this pass.
 - The Mini App has never been opened against real Telegram — `initData` verification, the
   Railway domain and the web_app button are all untested end to end.
