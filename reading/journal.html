@@ -621,6 +621,10 @@
     padding:7px 14px;padding-bottom:calc(7px + env(safe-area-inset-bottom));
     border-top:1px solid var(--line);background:var(--surface)}
   .rdpos{font-family:var(--sans);font-size:.78rem;color:var(--muted);letter-spacing:.02em}
+  #rd-pdf-mode[hidden]{display:none}
+  .rdbody.pdf-original{padding-inline:8px;max-width:none}
+  .rdbody.pdf-original canvas{display:block;max-width:none;height:auto;margin:0 auto;background:white}
+  .rdbody.pdf-text .pdf-lines{white-space:pre-wrap;text-align:start;overflow-wrap:anywhere}
   .rdkeep{border:1px solid var(--line);background:var(--raise);color:var(--ink);
     border-radius:10px;padding:0 14px;height:var(--tap);min-height:var(--tap);
     font-family:var(--sans);font-size:.82rem;font-weight:600;cursor:pointer}
@@ -834,6 +838,7 @@
     </div>
     <footer class="rdbot">
       <span class="rdpos" id="rd-pos"></span>
+      <button class="rdkeep" id="rd-pdf-mode" type="button" hidden>Text view</button>
       <button class="rdkeep" id="rd-note">＋ Thought</button>
     </footer>
     <!-- Appears only while something is selected. This is the feature: the line you just read
@@ -1185,9 +1190,9 @@ function openBook(id){
         ? `<p class="sub" style="margin:0 0 12px">The file is on this device. Select any line while you read and it becomes a thought, with the page already filled in.</p>
            <button class="btn" id="b-read">📖 Continue reading</button>
            <div style="margin-top:10px"><button class="nrm" id="b-unfile">Remove the file from this device</button></div>`
-        : `<p class="sub" style="margin:0 0 12px">Add an EPUB and read it here — selecting a line keeps it as a thought, tagged to the page. The file stays on this phone: it is never uploaded, so it will not appear on your other devices.</p>
-           <button class="btn ghost" id="b-file-pick">Choose an EPUB…</button>`}
-      <input id="b-file" type="file" accept=".epub,application/epub+zip" hidden>
+        : `<p class="sub" style="margin:0 0 12px">Open an EPUB or PDF. The file stays on this device. Save thoughts with their page number as you read.</p>
+           <button class="btn ghost" id="b-file-pick">Choose EPUB or PDF…</button>`}
+      <input id="b-file" type="file" accept=".epub,application/epub+zip,.pdf,application/pdf" hidden>
     </div>
     <!-- The three things you write while reading, in one card you switch between rather than
          three stacked boxes you scroll past. They are the same kind of act — something you put
@@ -1219,7 +1224,7 @@ function openBook(id){
         ${notes.length?notes.map((n,revIdx)=>{
           const realIdx=b.notes.length-1-revIdx;
           return `<div class="note">
-            <div class="ntop"><span>${n.page?`<span class="npage">p.${esc(String(n.page))}</span>`:`<span class="ndate">no page</span>`}</span><span class="ndate">${fmtDate(n.ts)}</span></div>
+            <div class="ntop"><span>${n.page?`<span class="npage">${n.pageSource==="pdf"?"PDF p.":"p."}${esc(String(n.page))}</span>`:`<span class="ndate">no page</span>`}</span><span class="ndate">${fmtDate(n.ts)}</span></div>
             <div class="ntext">${esc(flowText(n.text))}</div>
             <div class="nact">
               <button class="nrm nshare" data-share="${realIdx}">share</button>
@@ -1347,7 +1352,7 @@ function openBook(id){
        nothing but the text — worth saying, because "remove" next to a book reads like it
        might take the notes with it. */
     if(!confirm("Remove the book file from this device? Your thoughts, tasks and questions all stay.")) return;
-    try{ await fileDel(id); hasFile.delete(id); }catch(e){}
+    try{ await fileDel(id); hasFile.delete(id); clearReaderPosition(id); }catch(e){ toast("Could not remove the file"); return; }
     openBook(id); toast("File removed from this device");
   };
   /* ---- Getting a thought in without typing it ----
@@ -3707,10 +3712,10 @@ function idbOpen() {
 }
 function idbDo(mode, fn) {
   return idbOpen().then((db) => new Promise((res, rej) => {
-    const st = db.transaction('files', mode).objectStore('files');
-    const rq = fn(st);
-    rq.onsuccess = () => res(rq.result);
-    rq.onerror = () => rej(rq.error || new Error('indexeddb'));
+    const tx = db.transaction('files', mode);
+    const rq = fn(tx.objectStore('files'));
+    tx.oncomplete = () => { db.close(); res(rq.result); };
+    tx.onabort = () => { db.close(); rej(tx.error || new Error('File storage failed')); };
   }));
 }
 const fileGet = (id) => idbDo('readonly', (st) => st.get('b:' + id));
@@ -3871,7 +3876,16 @@ function sanitizeInto(doc) {
 }
 
 /* ---- The reader ---- */
-let rd = null;   // the open book: {id, book, epub, lens, chars, idx, blobs, toc}
+let rd = null;
+let readerOpening = 0;
+const isPdfFile = (buf) => new TextDecoder().decode(new Uint8Array(buf, 0, Math.min(buf.byteLength, 1024))).includes('%PDF-');
+const pdfReader = () => import('/pdf-reader.mjs');
+
+function clearReaderPosition(id){
+  const prefs=rdPrefs();
+  for(const key of ['pos:', 'len:', 'pdf-pos:']) delete prefs[key+id];
+  rdSavePrefs(prefs);
+}
 
 function rdPrefs() {
   try { return JSON.parse(localStorage.getItem(RD_KEY) || '{}'); } catch (e) { return {}; }
@@ -3911,6 +3925,7 @@ async function chapterLengths(id, epub) {
 const CHARS_PER_PAGE = 1900;
 function rdPage() {
   if (!rd) return null;
+  if (rd.pdf) return rd.idx + 1;
   const before = rd.lens.slice(0, rd.idx).reduce((a, b) => a + b, 0);
   const sc = $('rd-scroll');
   const inner = sc && sc.scrollHeight > sc.clientHeight
@@ -3937,6 +3952,14 @@ function rdLocate(page) {
 }
 
 function rdSyncMeta() {
+  if(rd.pdf){
+    $('rd-pos').textContent = `PDF ${rd.idx+1} of ${rd.spineLen}`;
+    if(rd.restoring) return;
+    const prefs=rdPrefs();
+    prefs['pdf-pos:'+rd.id]={idx:rd.idx,top:$('rd-scroll').scrollTop,text:rd.textMode,zoom:rd.zoom};
+    rdSavePrefs(prefs);
+    return;
+  }
   const page = rdPage();
   const total = Number(rd.book.total) || 0;
   $('rd-pos').textContent = total ? `p.${page} of ${total}` : `p.${page}`;
@@ -3955,6 +3978,7 @@ function rdSyncMeta() {
 
 async function rdShow(idx, anchor) {
   if (!rd) return;
+  if (rd.pdf) return rdShowPdf(idx);
   rd.idx = Math.max(0, Math.min(rd.spineLen - 1, idx));
   const body = $('rd-body');
   body.innerHTML = '<p class="rdwait">…</p>';
@@ -4022,6 +4046,59 @@ async function rdShow(idx, anchor) {
   $('rd-next').disabled = rd.idx === rd.spineLen - 1;
   rdSyncMeta();
 }
+async function rdShowPdf(idx){
+  const session=rd;
+  const job=(session.renderJob||0)+1;
+  session.renderJob=job;
+  const current=()=>rd===session&&session.renderJob===job;
+  const before=session.idx;
+  session.idx=Math.max(0,Math.min(session.spineLen-1,idx));
+  const body=$('rd-body'), scroll=$('rd-scroll'), mode=$('rd-pdf-mode');
+  body.classList.toggle('pdf-original',!session.textMode);
+  body.classList.toggle('pdf-text',session.textMode);
+  mode.textContent=session.textMode?'Original page':'Text view';
+  $('rd-smaller').ariaLabel=session.textMode?'Smaller type':'Zoom out';
+  $('rd-bigger').ariaLabel=session.textMode?'Larger type':'Zoom in';
+  mode.disabled=true;
+  $('rd-prev').disabled=$('rd-next').disabled=true;
+  body.innerHTML='<p class="rdwait">Opening page…</p>';
+  try{
+    const page=await session.pdf.getPage(session.idx+1);
+    if(!current()) return false;
+    if(session.textMode){
+      const text=await session.reader.pdfPageText(page);
+      if(!current()) return false;
+      const lines=document.createElement('div');
+      lines.className='pdf-lines';
+      lines.textContent=text||'This page has no selectable text. Open Original page to read it.';
+      body.replaceChildren(lines);
+      if(!text) lines.className='rdwait';
+    }else{
+      const canvas=document.createElement('canvas');
+      canvas.setAttribute('role','img');
+      canvas.setAttribute('aria-label',`PDF page ${session.idx+1}`);
+      await session.reader.drawPdfPage(page,canvas,Math.max(120,scroll.clientWidth-16)*session.zoom);
+      if(!current()) return false;
+      body.replaceChildren(canvas);
+    }
+    scroll.scrollTop=0;
+    rdSyncMeta();
+    return true;
+  }catch{
+    if(current()){
+      session.idx=before;
+      body.innerHTML='<p class="rdwait">Could not open this page. Pick another page to continue.</p>';
+    }
+    return false;
+  }finally{
+    if(current()){
+      mode.disabled=false;
+      $('rd-prev').disabled=session.idx===0;
+      $('rd-next').disabled=session.idx===session.spineLen-1;
+    }
+  }
+}
+
 function rdGoAnchor(id) {
   if (!id) return;
   let el = null;
@@ -4038,7 +4115,7 @@ function rdSelection() {
   if (!sel || sel.isCollapsed || !sel.rangeCount) return '';
   const node = sel.getRangeAt(0).commonAncestorContainer;
   const el = node.nodeType === 1 ? node : node.parentElement;
-  if (!el || !$('rd-body').contains(el)) return '';
+  if (!el || !$('rd-body').contains(el) || el.closest('.rdwait')) return '';
   return String(sel).replace(/\s+/g, ' ').trim();
 }
 /* A word, or a short idiom — "attention residue", "at bay". Beyond about six words it stops
@@ -4136,7 +4213,7 @@ function rdKeep(text, page) {
   const b = state.books.find((x) => x.id === rd.id);
   if (!b) return;
   b.notes = b.notes || [];
-  b.notes.push({ text, page: page == null ? null : page, ts: Date.now() });
+  b.notes.push({ text, page: page == null ? null : page, ts: Date.now(), ...(rd.pdf ? {pageSource:'pdf'} : {}) });
   b.updated = Date.now();
   save();
   step('thought_saved');
@@ -4146,15 +4223,42 @@ function rdKeep(text, page) {
 async function rdOpen(id) {
   const book = state.books.find((x) => x.id === id);
   if (!book) return;
+  const opening=++readerOpening;
   const buf = await fileGet(id).catch(() => null);
+  if (opening!==readerOpening) return;
   if (!buf) { toast('No file on this device'); return; }
   $('reader').hidden = false;
   document.documentElement.classList.add('reading');
   $('rd-title').textContent = book.title || 'Reading';
   $('rd-body').innerHTML = '<p class="rdwait">Opening…</p>';
+  $('rd-body').classList.remove('pdf-original','pdf-text');
+  $('rd-pdf-mode').hidden=true;
+  $('rd-toc').ariaLabel='Contents';
+  $('rd-smaller').ariaLabel='Smaller type';
+  $('rd-bigger').ariaLabel='Larger type';
   try {
+    if(isPdfFile(buf)){
+      const reader=await pdfReader();
+      const pdf=await reader.openPdf(buf);
+      if(opening!==readerOpening){ await pdf.destroy(); return; }
+      const prefs=rdPrefs(), at=prefs['pdf-pos:'+id];
+      rd={id,book,pdf,reader,spineLen:pdf.numPages,idx:0,textMode:at?.text===true,zoom:Math.max(1,Math.min(3,Number(at?.zoom)||1)),restoring:true};
+      $('rd-body').lang='';
+      $('rd-pdf-mode').hidden=false;
+      $('rd-toc').ariaLabel='Go to PDF page';
+      rdApplySize(prefs.size||18);
+      const session=rd;
+      const ok=await rdShow(at?.idx||0);
+      if(rd!==session) return;
+      if(ok&&at?.top) $('rd-scroll').scrollTop=at.top;
+      rd.restoring=false;
+      if(ok) rdSyncMeta();
+      step('read_opened');
+      return;
+    }
     const epub = await parseEpub(buf);
     const lens = await chapterLengths(id, epub);
+    if(opening!==readerOpening) return;
     rd = {
       id, book, epub, lens,
       spineLen: epub.spine.length,
@@ -4191,11 +4295,17 @@ async function rdOpen(id) {
     rdSyncMeta();
     step('read_opened');
   } catch (e) {
+    if(opening!==readerOpening) return;
     $('rd-body').innerHTML = '<p class="rdwait">' + esc(e.message || 'Could not open that file.') + '</p>';
   }
 }
 function rdClose() {
-  if (rd) { rdSyncMeta(); (rd.blobs || []).forEach((u) => URL.revokeObjectURL(u)); }
+  readerOpening++;
+  if (rd) {
+    rdSyncMeta();
+    (rd.blobs || []).forEach((u) => URL.revokeObjectURL(u));
+    rd.pdf?.destroy().catch(()=>{});
+  }
   rd = null;
   $('reader').hidden = true;
   $('rd-sel').hidden = true;
@@ -4213,31 +4323,41 @@ function rdApplySize(px) {
 const MAX_BOOK_BYTES = 40 * 1024 * 1024;
 async function rdAttach(id, file) {
   if (!file) return false;
-  if (!/\.epub$/i.test(file.name || '') && file.type !== 'application/epub+zip') {
-    toast('Choose an .epub file'); return false;
+  if (!/\.(?:epub|pdf)$/i.test(file.name || '') && !['application/epub+zip','application/pdf'].includes(file.type)) {
+    toast('Choose an EPUB or PDF'); return false;
   }
   if (file.size > MAX_BOOK_BYTES) { toast('That file is too large'); return false; }
-  return rdAttachBuffer(id, await file.arrayBuffer());
+  try { return await rdAttachBuffer(id, await file.arrayBuffer()); }
+  catch { toast('Could not read that file'); return false; }
 }
 /* The bytes, once we have them — from a file the reader picked, or from one the phone's share
    sheet handed to the service worker. Both routes end here so there is one place that decides
    what a valid book is. */
 async function rdAttachBuffer(id, buf) {
   if (!buf || buf.byteLength > MAX_BOOK_BYTES) { toast('That file is too large'); return false; }
-  if (typeof DecompressionStream === 'undefined') {
-    toast('This browser is too old to open EPUBs'); return false;
-  }
   try {
-    const epub = await parseEpub(buf);            // fail before storing, not on first open
+    let details={};
+    if(isPdfFile(buf)){
+      const reader=await pdfReader();
+      const pdf=await reader.openPdf(buf);
+      try{
+        const { info }=await pdf.getMetadata();
+        details={title:info.Title,author:info.Author};
+      }finally{ await pdf.destroy(); }
+    }else{
+      if(typeof DecompressionStream==='undefined') throw new Error('This browser cannot open EPUBs.');
+      details=await parseEpub(buf);
+    }
     await filePut(id, buf);
+    clearReaderPosition(id);
     hasFile.add(id);
     /* A book added by search already knows its title, author and page count, and those are
        better than the file's own metadata — Open Library knows the paperback is 303 pages and
        the EPUB does not know it is a paperback at all. So the file only fills in blanks. */
     const b = state.books.find((x) => x.id === id);
     if (b) {
-      if (!b.title && epub.title) b.title = epub.title.slice(0, 300);
-      if (!b.author && epub.author) b.author = epub.author.slice(0, 200);
+      if (!b.title && details.title) b.title = String(details.title).slice(0, 300);
+      if (!b.author && details.author) b.author = String(details.author).slice(0, 200);
       b.updated = Date.now();
       save();
     }
@@ -4252,6 +4372,20 @@ async function rdAttachBuffer(id, buf) {
 /* ---- Table of contents ---- */
 async function rdToc() {
   if (!rd) return;
+  if(rd.pdf){
+    const session=rd;
+    const {bg,close}=openSheet(
+      '<div class="sheet-head">Go to PDF page</div><form id="pdf-jump"><label for="pdf-page">Page number</label>'
+      + `<input id="pdf-page" type="number" inputmode="numeric" min="1" max="${rd.spineLen}" value="${rd.idx+1}" required>`
+      + '<button class="btn" type="submit">Go to page</button></form>','Go to PDF page');
+    bg.querySelector('#pdf-jump').onsubmit=(event)=>{
+      event.preventDefault();
+      const page=bg.querySelector('#pdf-page').valueAsNumber;
+      if(rd!==session||!Number.isInteger(page)||page<1||page>session.spineLen) return;
+      close(); rdShow(page-1);
+    };
+    return;
+  }
   let items = [];
   try {
     const navText = rd.epub.navPath && await rd.epub.zip.text(rd.epub.navPath);
@@ -4294,10 +4428,17 @@ async function rdToc() {
 function rdWire() {
   $('rd-close').onclick = rdClose;
   $('rd-toc').onclick = rdToc;
-  $('rd-prev').onclick = () => rdShow(rd.idx - 1);
-  $('rd-next').onclick = () => rdShow(rd.idx + 1);
-  $('rd-smaller').onclick = () => rdApplySize(rdPrefs().size - 1);
-  $('rd-bigger').onclick = () => rdApplySize(rdPrefs().size + 1);
+  $('rd-pdf-mode').onclick = () => { if(rd?.pdf){ rd.textMode=!rd.textMode; rdShow(rd.idx); } };
+  $('rd-prev').onclick = () => { if(rd) rdShow(rd.idx - 1); };
+  $('rd-next').onclick = () => { if(rd) rdShow(rd.idx + 1); };
+  const sizeBy=(direction)=>{
+    if(rd?.pdf&&!rd.textMode){
+      const zoom=Math.max(1,Math.min(3,rd.zoom+direction*0.25));
+      if(zoom!==rd.zoom){ rd.zoom=zoom; rdShow(rd.idx); }
+    }else rdApplySize((rdPrefs().size||18)+direction);
+  };
+  $('rd-smaller').onclick=()=>sizeBy(-1);
+  $('rd-bigger').onclick=()=>sizeBy(1);
 
   /* Position is written on a settle, not on every scroll event: a phone fires those by the
      hundred and each one wrote to localStorage and queued a sync. */
@@ -4374,7 +4515,7 @@ async function takeIncoming() {
   if (!inc || !inc.buf) return;
   try { await idbDo('readwrite', (st) => st.delete('incoming')); } catch (e) {}
 
-  const name = String(inc.name || 'book.epub').replace(/\.epub$/i, '');
+  const name = String(inc.name || 'book file').replace(/\.(?:epub|pdf)$/i, '');
   /* Offer the books that do not already have a file, best guess first. Somebody sharing
      "Deep Work - C Newport.epub" almost always means the Deep Work already on their shelf, and
      making them find it in a list is the kind of small tax that stops people bothering. */
@@ -4388,7 +4529,7 @@ async function takeIncoming() {
 
   const { bg, close } = openSheet(
     '<div class="sheet-head">Add this book</div>'
-    + '<p class="sheet-note">' + esc(inc.name || 'book.epub') + ' — which book on your shelf is it? It stays on this phone.</p>'
+    + '<p class="sheet-note">' + esc(inc.name || 'book file') + ' — which book on your shelf is it? It stays on this phone.</p>'
     + '<div class="sheet-scroll">'
     + cands.map((c) => `<button class="pick inc" data-id="${c.b.id}"><span class="pt">${esc(c.b.title)}${c.b.author ? `<span class="dim"> — ${esc(c.b.author)}</span>` : ''}</span></button>`).join('')
     + `<button class="pick inc" data-id=""><span class="pt">＋ Add "${esc(name)}" as a new book</span></button>`

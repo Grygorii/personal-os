@@ -259,6 +259,12 @@ ok(mf.share_target?.enctype === 'multipart/form-data', 'shared as a file, not as
 const acc = mf.share_target?.params?.files?.[0]?.accept || [];
 // Extension alone makes Chrome for Android list the app and then fail to hand it the file.
 ok(acc.includes('application/epub+zip') && acc.includes('.epub'), 'both the MIME type and the extension are accepted');
+ok(acc.includes('application/pdf') && acc.includes('.pdf'), 'PDFs are accepted by the Android share target');
+for (const path of ['/pdf-reader.mjs', '/pdfjs/pdf.mjs', '/pdfjs/pdf.worker.mjs']) {
+  const script = await grab(path);
+  ok(script.status === 200 && /^application\/javascript/.test(script.res.headers.get('content-type') || ''),
+    `${path} is served as a same-origin JavaScript module`);
+}
 const sw = await grab('/sw.js');
 ok(/receiveShare/.test(sw.body), 'the worker answers the share POST itself');
 ok(/indexedDB\.open\('kept-books'/.test(sw.body), 'and puts the book straight into local storage');

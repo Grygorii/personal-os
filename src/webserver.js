@@ -125,6 +125,7 @@ const ROUTES = {
 // install. These are real PNGs (see scripts/make-icons.mjs).
 const ASSETS = {
   '/library-cache.js': { file: 'library-cache.js', type: 'application/javascript', cache: 'no-store' },
+  '/pdf-reader.mjs': { file: 'pdf-reader.mjs', type: 'application/javascript', cache: 'no-cache' },
   '/library-sync.js': { file: 'library-sync.js', type: 'application/javascript', cache: 'no-store' },
   '/me.jpg': { file: 'me.jpg', type: 'image/jpeg' },
   '/icon-180.png': { file: 'icon-180.png', type: 'image/png' },
@@ -617,6 +618,7 @@ async function saveBooks(books, expectedRevision, owner) {
       text: String(n.text || '').slice(0, 4000),
       page: n.page == null ? null : Number(n.page) || null,
       ts: Number(n.ts) || Date.now(),
+      ...(n.pageSource === 'pdf' ? { pageSource: 'pdf' } : {}),
     })),
     cover: b.cover == null ? null : Number(b.cover) || null, // Open Library cover id
     // How this book is holding up in the quiz. Kept per book rather than per thought: it's
@@ -2726,7 +2728,7 @@ export function startServer(port = process.env.PORT || 8080, build = 'dev') {
           action: '/app/receive',
           method: 'POST',
           enctype: 'multipart/form-data',
-          params: { files: [{ name: 'book', accept: ['application/epub+zip', '.epub'] }] },
+          params: { files: [{ name: 'book', accept: ['application/epub+zip', '.epub', 'application/pdf', '.pdf'] }] },
         },
       }));
       return;
@@ -2738,6 +2740,22 @@ export function startServer(port = process.env.PORT || 8080, build = 'dev') {
           '<rect x="150" y="120" width="212" height="272" rx="18" fill="#D9AE4A"/><rect x="150" y="120" width="46" height="272" rx="18" fill="#B8912F"/>' +
           '<path d="M232 268l30 30 62-72" stroke="#14130F" stroke-width="26" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>'
       );
+      return;
+    }
+    const pdfAsset = path.match(/^\/pdfjs\/(?:(pdf(?:\.worker)?\.mjs)|(cmaps\/[a-z0-9_-]+\.bcmap|standard_fonts\/[a-z0-9_-]+\.(?:pfb|ttf)))$/i);
+    if (pdfAsset) {
+      const file = pdfAsset[1] ? `build/${pdfAsset[1]}` : pdfAsset[2];
+      try {
+        const buf = await readFile(new URL(`../node_modules/pdfjs-dist/${file}`, import.meta.url));
+        res.writeHead(200, {
+          'Content-Type': pdfAsset[1] ? 'application/javascript' : 'application/octet-stream',
+          'Cache-Control': 'public, no-cache',
+        });
+        res.end(buf);
+      } catch {
+        res.writeHead(404);
+        res.end();
+      }
       return;
     }
     // The handful of real image files. An explicit map, not a static directory — nothing

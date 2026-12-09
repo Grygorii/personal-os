@@ -1,10 +1,10 @@
 {
   "name": "personal-os",
   "version": "0.1.0",
-  "description": "A personal operating system: proactive agents that coach \u0413\u0440\u0438\u0448\u0430 over Telegram, backed by MongoDB Atlas.",
+  "description": "A personal operating system: proactive agents that coach Гриша over Telegram, backed by MongoDB Atlas.",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=20.19.0"
   },
   "scripts": {
     "start": "node src/index.js",
@@ -20,6 +20,7 @@
     "dotenv": "^17.4.2",
     "mongodb": "^7.3.0",
     "node-cron": "^4.2.1",
+    "pdfjs-dist": "5.6.205",
     "web-push": "^3.6.7"
   }
 }
