@@ -22,6 +22,10 @@ function readerPassage() {
     prefix.setEnd(range.startContainer, range.startOffset);
     point.offset = prefix.toString().length;
     point.length = Math.min(256, range.toString().length);
+  } else if (rd.pdf && rd.sheets) {
+    point.block = 0;
+    point.offset = rd.sheets.position.offset;
+    return point;
   } else {
     const top = $('rd-scroll').getBoundingClientRect().top;
     index = blocks.findIndex(block => block.getBoundingClientRect().bottom > top + 8);
@@ -33,7 +37,9 @@ function readerPassage() {
 function highlightBlock(index, offset, length) {
   const block = $('rd-body').querySelectorAll(passageBlocks)[index];
   if (!block) return;
-  block.scrollIntoView({block:'center'});
+  const sheets = rd?.pdf && rd.sheets;
+  if (sheets) sheets.seek(offset || 0);
+  else block.scrollIntoView({block:'center'});
   block.classList.add('source-mark');
   if (Number.isInteger(offset) && length > 0) {
     const walk = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
@@ -48,6 +54,7 @@ function highlightBlock(index, offset, length) {
       const range = document.createRange();
       range.setStart(...start); range.setEnd(...end);
       CSS.highlights.set('passage', new Highlight(range));
+      if (sheets) return;
       const delta = range.getBoundingClientRect().top - $('rd-scroll').getBoundingClientRect().top;
       $('rd-scroll').scrollTop += delta - 70;
     }
@@ -72,7 +79,7 @@ async function openPassage(book, item) {
       toast('This passage belongs to another edition.'); return;
     }
     if (rd.pdf && Number.isInteger(point.offset)) rd.textMode = true;
-    await rdShow(point.section);
+    await rdShow(point.section, rd.pdf ? {forceText:Number.isInteger(point.offset)} : undefined);
     if (rd === session) highlightBlock(point.block, point.offset, point.length);
     return;
   }
@@ -125,7 +132,7 @@ function addBookSearch(sheet, session, close) {
           const bt=document.createElement('button'); bt.type='button';bt.className='pick';
           bt.textContent=(session.pdf?'PDF p.':'Section ')+(section+1)+' · '+value.slice(Math.max(0,match-35),match+q.length+65).trim();
           bt.onclick=async()=>{close();if(rd!==session)return;if(session.pdf) session.textMode=true;
-            await rdShow(section);if(rd===session) highlightBlock(block,match,q.length);};
+            await rdShow(section,session.pdf?{forceText:true}:undefined);if(rd===session) highlightBlock(block,match,q.length);};
           hits.append(bt);
         }
         if(section%8===0) await new Promise(resolve=>setTimeout(resolve,0));

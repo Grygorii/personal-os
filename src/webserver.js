@@ -2844,7 +2844,7 @@ export function startServer(port = process.env.PORT || 8080, build = 'dev') {
       res.writeHead(200, { 'Content-Type': 'application/javascript', 'Cache-Control': 'no-cache' });
       res.end(`const cacheName='kept-public-reader-'+${JSON.stringify(BUILD)};
 const shell='/offline-reader';
-const common=[shell,'/library-cache.js','/library-sync.js','/book-import.js','/reader-passages.js','/pdf-reader.mjs','/pdfjs/pdf.mjs','/pdfjs/pdf.worker.mjs'];
+const common=[shell,'/library-cache.js','/library-sync.js','/book-import.js','/reader-passages.js','/pdf-reader.mjs','/reader-passages.js?v=pages1','/pdf-reader.mjs?v=pages1','/pdfjs/pdf.mjs','/pdfjs/pdf.worker.mjs'];
 self.addEventListener('install',e=>e.waitUntil((async()=>{
   const cache=await caches.open(cacheName);
   await cache.addAll(common.map(path=>new Request(path,{credentials:'omit',cache:'reload'})));
@@ -2878,12 +2878,12 @@ self.addEventListener('fetch',e=>{
   if(e.request.method!=='GET') return;
   if(e.request.mode==='navigate'&&url.pathname==='/app'){
     e.respondWith(fetch(e.request).catch(()=>caches.open(cacheName).then(cache=>cache.match(shell))));
-  }else if(!url.search&&(common.includes(url.pathname)||url.pathname.startsWith('/pdfjs/cmaps/')||url.pathname.startsWith('/pdfjs/standard_fonts/'))){
+  }else if(common.includes(url.pathname+url.search)||(!url.search&&(url.pathname.startsWith('/pdfjs/cmaps/')||url.pathname.startsWith('/pdfjs/standard_fonts/')))){
     e.respondWith((async()=>{
-      const cache=await caches.open(cacheName), hit=await cache.match(url.pathname);
+      const key=url.pathname+url.search, cache=await caches.open(cacheName), hit=await cache.match(key);
       if(hit) return hit;
       const response=await fetch(new Request(url.href,{credentials:'omit'}));
-      if(response.ok) await cache.put(url.pathname,response.clone());
+      if(response.ok) await cache.put(key,response.clone());
       return response;
     })());
   }
