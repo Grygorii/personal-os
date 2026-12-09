@@ -485,6 +485,8 @@
   /* ---- the mentor: its own screen ---- */
   #view-chat{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;
     background:var(--paper);padding:0 16px;overflow:hidden}
+  .reminder-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .reminder-actions button{min-height:44px}
   #view-chat[hidden]{display:none}
   .chat-head{flex:none;padding:calc(12px + env(safe-area-inset-top)) 2px 11px;border-bottom:1px solid var(--line)}
   .chat-head .ch-t{font-family:var(--serif);font-size:1.24rem;font-weight:600;line-height:1.2}
@@ -2235,8 +2237,8 @@ function toggleStep(kind,id,i){
      separate "done" button is asking twice for the same answer — and the two would drift. */
   if(kind==="tasks"&&f.x.steps.length){
     const all=f.x.steps.every(z=>z.done);
-    f.x.status=all?"done":"open";
-    f.x.doneAt=all?(f.x.doneAt||Date.now()):null;
+    if(all) setTaskStatus(f.x,"done");
+    else if(f.x.status==="done") setTaskStatus(f.x,"open");
   }
   touchBook(f.b); convoSync(kind,f.x);
   rerender();
@@ -2246,7 +2248,7 @@ function addStep(kind,id,text){
   f.x.steps=Array.isArray(f.x.steps)?f.x.steps:[];
   if(f.x.steps.length>=20){ toast("Twenty steps is plenty"); return; }
   f.x.steps.push({text:String(text).trim().slice(0,200),done:false});
-  if(f.x.status==="done"){ f.x.status="open"; f.x.doneAt=null; }   // a new step reopens it
+  if(f.x.status==="done") setTaskStatus(f.x,"open");   // a new step reopens it
   touchBook(f.b); convoSync(kind,f.x); rerender();
 }
 function removeStep(kind,id,i){
@@ -2254,14 +2256,40 @@ function removeStep(kind,id,i){
   (f.x.steps||[]).splice(i,1);
   touchBook(f.b); convoSync(kind,f.x); rerender();
 }
+function setTaskStatus(task, status){
+  task.status=status;
+  task.doneAt=status==="done"?(task.doneAt||Date.now()):null;
+  task.snoozedUntil=null;
+}
+function applyTaskAction(task, action){
+  if(action==="snooze"||action==="open") task.reminderResetAt=Date.now();
+  if(action==="snooze"){
+    task.snoozedUntil=Date.now()+86400000;
+    return;
+  }
+  setTaskStatus(task,action);
+  if(action==="done") (task.steps||[]).forEach(s=>{ s.done=true; });
+}
 function toggleDone(id){
   const f=itemById("tasks",id); if(!f) return;
   const now=f.x.status!=="done";
-  f.x.status=now?"done":"open"; f.x.doneAt=now?Date.now():null;
-  // Ticking the task ticks its steps, or the bar would say 40% under the word "done".
-  (f.x.steps||[]).forEach(s=>{ s.done=now; });
+  applyTaskAction(f.x,now?"done":"open");
+  if(!now) (f.x.steps||[]).forEach(s=>{ s.done=false; });
   touchBook(f.b); convoSync("tasks",f.x); rerender();
-  if(now) toast("Done — that's one you actually used");
+  if(now) toast("Done");
+}
+function remindedTask(link){
+  const b=state.books.find(b=>b.id===link.bookId);
+  const x=b && listOf(b,"tasks").find(t=>t.id===link.taskId);
+  return x ? {b,x} : null;
+}
+function taskReminderStatus(t){
+  if(t.status==="done") return "Done";
+  if(t.status==="blocked") return "Blocked";
+  if(t.snoozedUntil>Date.now()) return "Snoozed until "+new Date(t.snoozedUntil).toLocaleString([],{
+    dateStyle:"medium",timeStyle:"short"
+  });
+  return "";
 }
 function removeItem(kind,id){
   const f=itemById(kind,id); if(!f) return;
@@ -2285,13 +2313,14 @@ const WHERE={reddit:"Reddit",x:"X",whatsapp:"WhatsApp",telegram:"Telegram",faceb
   linkedin:"LinkedIn",email:"Email",link:"Link"};
 function taskCard(t,b,showBook){
   const n=(t.steps||[]).length, d=stepsDone(t), reps=replyCount(t);
-  return `<div class="item${t.status==="done"?" done":""}">
+  return `<div class="item${t.status==="done"?" done":""}" tabindex="-1" data-task="${encodeURIComponent(t.id)}" data-book="${encodeURIComponent(b.id)}">
     <div class="h">${esc(t.title)}</div>
     ${t.why?`<div class="why">${esc(t.why)}</div>`:""}
     <div class="meta">
       ${showBook?`<span>${esc(b.title)}</span>`:""}
       ${t.page?`<span class="npage">p.${esc(String(t.page))}</span>`:""}
       ${t.due?`<span>by ${fmtDate(t.due)}</span>`:""}
+      ${t.status!=="done"&&taskReminderStatus(t)?`<span>${esc(taskReminderStatus(t))}</span>`:""}
       ${(t.partners||[]).length?`<span>with ${esc((t.partners||[]).map(p=>p.name).join(", "))}</span>`:""}
       ${reps?`<span class="pill new">${reps} ${reps===1?"reply":"replies"}</span>`:""}
     </div>
@@ -2306,6 +2335,10 @@ function taskCard(t,b,showBook){
     </div>
     <div class="act">
       <button data-done="${t.id}">${t.status==="done"?"reopen":"mark done"}</button>
+      ${ME.mentor&&t.status!=="done"?t.status==="blocked"||t.snoozedUntil>Date.now()
+        ?`<button data-reminder-action="open">Resume reminders</button>`
+        :`<button data-reminder-action="snooze">Snooze 24 hours</button>
+           <button data-reminder-action="blocked">Blocked</button>`:""}
       <button data-edit-task="${t.id}">edit</button>
       <button data-invite="${t.id}">${t.share?"link & replies":"add a friend"}</button>
       <button data-rm="${t.id}" data-kind="tasks">remove</button>
@@ -2380,6 +2413,15 @@ function wireItems(root){
     if(d.step!==undefined) return toggleStep(d.kind,d.id,+d.step);
     if(d.rmstep!==undefined) return removeStep(d.kind,d.id,+d.rmstep);
     if(d.done) return toggleDone(d.done);
+    if(d.reminderAction){
+      const card=t.closest("[data-task][data-book]");
+      if(!card) return;
+      const f=remindedTask({taskId:decodeURIComponent(card.dataset.task),bookId:decodeURIComponent(card.dataset.book)});
+      if(!f||f.x.status==="done") return;
+      applyTaskAction(f.x,d.reminderAction);
+      touchBook(f.b); rerender();
+      return;
+    }
     if(d.editTask) return editTask(d.editTask);
     if(d.invite) return inviteSheet(d.invite);
     if(d.ask) return askSheet(d.ask);
@@ -3351,36 +3393,107 @@ function endRound(){
 /* ---- The mentor, in the app ---- */
 (function(){
   const log=$("chat-log"), input=$("chat-input"), send=$("chat-send");
-  let loaded=false, busy=false;
+  let historyRequest=null, busy=false, updatingTask=false;
 
-  function bubble(role,text){
+  function bubble(role,text,link){
     const d=document.createElement("div");
     d.className="msg "+(role==="user"?"me":"them");
     d.textContent=text; log.appendChild(d);
+    if(link) drawReminder(d,link);
     log.scrollTop=log.scrollHeight; return d;
+  }
+  function drawReminder(bubble,link){
+    bubble.querySelector(".reminder-actions")?.remove();
+    const actions=document.createElement("div");
+    actions.className="reminder-actions";
+    bubble.appendChild(actions);
+    const f=remindedTask(link);
+    if(!f){
+      actions.textContent="Task unavailable in Do.";
+      return;
+    }
+    const status=taskReminderStatus(f.x);
+    if(status){
+      const label=document.createElement("span");
+      label.textContent=status;
+      actions.appendChild(label);
+    }
+    addButton("Open in Do",()=>{
+      openId=null;
+      doSeg="tasks";
+      tab("do");
+      const card=[...$("do-body").querySelectorAll("[data-task][data-book]")].find(el=>
+        el.dataset.task===encodeURIComponent(link.taskId)&&el.dataset.book===encodeURIComponent(link.bookId));
+      if(card){card.focus({preventScroll:true});card.scrollIntoView({block:"center"});}
+    });
+    if(!status){
+      addButton("Done",()=>change("done"));
+      addButton("Snooze 24 hours",()=>change("snooze"));
+      addButton("Blocked",()=>change("blocked"));
+    }
+    function addButton(label, fn){
+      const button=document.createElement("button");
+      button.type="button";
+      button.className="btn ghost";
+      button.textContent=label;
+      button.onclick=fn;
+      actions.appendChild(button);
+    }
+    async function change(action){
+      if(updatingTask||busy) return;
+      updatingTask=true;
+      actions.querySelectorAll("button").forEach(button=>button.disabled=true);
+      try{
+        if(!await flushSaves()||!await shelfSync.load()){
+          toast("Sync needs attention before updating this task.");
+          return;
+        }
+        const fresh=remindedTask(link);
+        if(!fresh||taskReminderStatus(fresh.x)){
+          toast("This task has changed. Check Do for its latest status.");
+          return;
+        }
+        applyTaskAction(fresh.x,action);
+        touchBook(fresh.b);
+        if(await flushSaves()){
+          if(action==="done") convoSync("tasks",fresh.x);
+          toast(taskReminderStatus(fresh.x));
+        }else toast("Saved on this device. Task sync needs attention.");
+      }catch{ toast("Couldn't update the task."); }
+      finally{
+        updatingTask=false;
+        drawReminder(bubble,link);
+        if(!$("view-chat").hidden) loadHistory();
+      }
+    }
   }
   function typing(){
     const d=document.createElement("div");
     d.className="msg them dots3"; d.innerHTML="<span></span><span></span><span></span>";
     log.appendChild(d); log.scrollTop=log.scrollHeight; return d;
   }
-  async function loadHistory(){
-    if(loaded) return; loaded=true;
-    try{
-      const r=await api("/api/chat");
-      if(!r.ok){ log.innerHTML='<div class="chat-empty">Sign in to talk with your mentor.</div>'; return; }
-      const {messages}=await r.json();
-      if(!messages||!messages.length){
-        log.innerHTML='<div class="chat-empty">Tell me what you\'re reading.<br>I\'ll remember it, and think about it with you.</div>';
-        return;
-      }
-      log.innerHTML="";
-      messages.forEach(m=>bubble(m.role==="user"?"user":"coach",m.text));
-    }catch(e){}
+  function loadHistory(){
+    if(historyRequest||busy||updatingTask) return historyRequest;
+    historyRequest=(async()=>{
+      try{
+        const [r]=await Promise.all([api("/api/chat"),loadBooks()]);
+        if(!r.ok){ log.innerHTML='<div class="chat-empty">Sign in to talk with your mentor.</div>'; return; }
+        const {messages}=await r.json();
+        if(busy) return;
+        if(!messages||!messages.length){
+          log.innerHTML='<div class="chat-empty">Tell me what you are reading. I will remember it and think it through with you.</div>';
+          return;
+        }
+        log.innerHTML="";
+        messages.forEach(m=>bubble(m.role==="user"?"user":"coach",m.text,m.checkIn?.task));
+      }catch{ toast("Couldn't load Mentor messages."); }
+      finally{ historyRequest=null; }
+    })();
+    return historyRequest;
   }
   async function submit(){
     const text=input.value.trim();
-    if(!text||busy) return;
+    if(!text||busy||updatingTask) return;
     busy=true; send.disabled=true;
     let t=null;
     try{
@@ -3434,7 +3547,6 @@ function endRound(){
       // Flush any half-saved edit BEFORE the mentor can touch the shelf. The library syncs
       // as one whole document, so a debounced push landing after the mentor added a book
       // would overwrite it with our older copy.
-      flushSaves();
       loadHistory();
     }else{
       const leavingChat=document.documentElement.classList.contains("chatting");

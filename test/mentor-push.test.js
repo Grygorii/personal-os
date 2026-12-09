@@ -8,22 +8,51 @@ import webpush from 'web-push';
 process.env.TELEGRAM_BOT_TOKEN = 'local-test-token-for-session-signing-only';
 process.env.MONGO_URI = 'mongodb://127.0.0.1:27017';
 const { createSession } = await import('../src/auth.js');
+const { checkIn } = await import('../src/coach.js');
+const { runAs } = await import('../src/ctx.js');
+const { localClock } = await import('../src/users.js');
 const { connect } = await import('../src/db.js');
 const { initPush, mentorCheckIn } = await import('../src/push.js');
 const { startServer } = await import('../src/webserver.js');
 
 test('Mentor is owner-only and test pushes go to the requested account device', async (t) => {
-  const owner = { _id: 'owner-test', role: 'owner', status: 'active', notify: { mentor: true } };
+  const owner = { _id: 'owner-test', role: 'owner', status: 'active', chatId: 'owner-chat', notify: { mentor: true } };
   const reader = { _id: 'g:reader-test', role: 'member', status: 'active', product: 'books',
     google: { sub: 'reader' }, notify: { mentor: true } };
   const accounts = new Map([[owner._id, owner], [reader._id, reader]]);
   const devices = new Map();
+  const conversations = [];
+  const telegram = [];
+  const localFetch = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    if (String(url).startsWith('https://api.telegram.org/')) {
+      telegram.push(JSON.parse(opts.body));
+      return Response.json({ ok: true });
+    }
+    return localFetch(url, opts);
+  });
   const matches = (row, filter) => !!row &&
     Object.entries(filter).every(([key, value]) => row[key] === value);
   const stores = {
     users: {
       findOne: async ({ _id }) => accounts.get(_id),
       updateOne: async () => {},
+    },
+    books: {
+      findOne: async ({ userId, _id }) => {
+        assert.equal(userId, owner._id);
+        assert.equal(_id, 'library:owner-test');
+        return { books: [{ id: 'my-book', tasks: [{ id: 'my-task', title: 'Private task', status: 'open' }] }] };
+      },
+    },
+    conversation: {
+      insertOne: async (row) => conversations.push(row),
+      find: ({ userId }) => ({
+        toArray: async () => conversations.filter((row) => row.userId === userId),
+        sort: () => ({ limit: () => ({
+          toArray: async () => conversations.filter((row) => row.userId === userId),
+        }) }),
+      }),
     },
     meta: { findOneAndUpdate: async (_query, update) => update.$setOnInsert },
     push_subs: {
@@ -88,12 +117,25 @@ test('Mentor is owner-only and test pushes go to the requested account device', 
     endpoint: phone, title: 'readKept Mentor', body: 'A new check-in is ready.',
     url: '/app#mentor', tag: 'mentor-check-in',
   }]);
+  const checkInClock = localClock('Africa/Cairo', new Date('2026-12-09T23:30:00Z'));
+  await runAs(reader, () => checkIn('morning', checkInClock));
+  assert.equal(conversations.length, 0);
+  await runAs(owner, () => checkIn('morning', checkInClock));
+  const ownerHistory = await (await request('/api/chat', owner)).json();
+  assert.deepEqual(ownerHistory.messages[0].checkIn, {
+    kind: 'morning', date: '2026-12-10', task: { bookId: 'my-book', taskId: 'my-task' },
+  });
+  assert.match(ownerHistory.messages[0].text, /^Thursday,? 10 December 2026/);
+  assert.equal(telegram[0].chat_id, 'owner-chat');
+  assert.match(telegram[0].reply_markup.inline_keyboard[0][0].url, /\/app#mentor$/);
+  assert.equal(sends.at(-1).endpoint, phone);
+  assert.doesNotMatch(JSON.stringify(sends.at(-1)), /Private task/);
   assert.equal((await request('/api/push', owner, { action: 'test', endpoint: phone })).status, 200);
   assert.equal(sends.at(-1).endpoint, phone);
   assert.equal(sends.at(-1).tag, 'readkept-test');
   assert.equal((await request('/auth/logout', owner, undefined, '; ' + deviceCookie)).status, 302);
   assert.equal((await request('/api/push', owner, { action: 'test', endpoint: phone })).status, 409);
-  assert.equal(sends.length, 2);
+  assert.equal(sends.length, 3);
 
   const handlers = {};
   const notifications = [];

@@ -330,6 +330,7 @@ export function trialExpired(user) {
 // ---------- timezone & scheduling ----------
 
 export function validTimezone(tz) {
+  if (typeof tz !== 'string' || !tz) return false;
   try {
     new Intl.DateTimeFormat('en', { timeZone: tz });
     return true;
@@ -344,16 +345,25 @@ export async function setTimezone(chatId, tz) {
 }
 
 // Their local calendar date and time — the basis for firing check-ins in their own morning.
-export function localNow(tz) {
-  const now = new Date();
+export function localNow(tz, at = new Date()) {
   const zone = validTimezone(tz) ? tz : config.timezone;
-  const date = now.toLocaleDateString('en-CA', { timeZone: zone }); // YYYY-MM-DD
-  const [hour, minute] = now
-    .toLocaleTimeString('en-GB', { timeZone: zone, hour12: false, hour: '2-digit', minute: '2-digit' })
+  const date = at.toLocaleDateString('en-CA', { timeZone: zone });
+  const [hour, minute] = at
+    .toLocaleTimeString('en-GB', { timeZone: zone, hourCycle: 'h23', hour: '2-digit', minute: '2-digit' })
     .split(':')
     .map(Number);
-  const dow = new Date(now.toLocaleString('en-US', { timeZone: zone })).getDay(); // 0=Sun
-  return { date, hour, minute, dow };
+  const day = at.toLocaleDateString('en-US', { timeZone: zone, weekday: 'short' });
+  return { date, hour, minute, dow: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(day) };
+}
+
+export function localClock(tz, at = new Date()) {
+  const zone = validTimezone(tz) ? tz : config.timezone;
+  return {
+    ...localNow(zone, at),
+    at,
+    dateLabel: at.toLocaleDateString('en-IE', { timeZone: zone, dateStyle: 'full' }),
+    localTimestamp: at.toLocaleString('en-IE', { timeZone: zone }),
+  };
 }
 
 // Has this agent already run for this user on their local day? (Prevents the minute-tick
@@ -363,7 +373,12 @@ export function alreadyRan(user, agentId, localDate) {
 }
 
 export async function recordRun(chatId, agentId, localDate) {
-  await col('users').updateOne({ _id: String(chatId) }, { $set: { [`lastRuns.${agentId}`]: localDate } });
+  const marker = `lastRuns.${agentId}`;
+  const result = await col('users').updateOne(
+    { _id: String(chatId), [marker]: { $ne: localDate } },
+    { $set: { [marker]: localDate } }
+  );
+  return result.matchedCount === 1;
 }
 
 // ---------- onboarding ----------

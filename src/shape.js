@@ -31,6 +31,11 @@ export function cleanSteps(v) {
     .filter((s) => s.text);
 }
 
+function positiveTimestamp(value) {
+  const number = Number(value);
+  return Number.isSafeInteger(number) && number > 0 && number <= 8.64e15 ? number : null;
+}
+
 export function cleanTasks(v) {
   return (Array.isArray(v) ? v : [])
     .slice(-200)
@@ -42,7 +47,9 @@ export function cleanTasks(v) {
       why: String(t?.why || '').trim().slice(0, 1000),
       page: t?.page == null ? null : Number(t.page) || null,
       steps: cleanSteps(t?.steps),
-      status: ['open', 'done'].includes(t?.status) ? t.status : 'open',
+      status: ['open', 'done', 'blocked'].includes(t?.status) ? t.status : 'open',
+      snoozedUntil: t?.status === 'open' ? positiveTimestamp(t.snoozedUntil) : null,
+      reminderResetAt: positiveTimestamp(t?.reminderResetAt),
       due: t?.due == null ? null : Number(t.due) || null,
       partners: (Array.isArray(t?.partners) ? t.partners : [])
         .slice(0, 8)

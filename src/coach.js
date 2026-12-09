@@ -1,7 +1,8 @@
 import { chat } from './llm.js';
 import { getProfile, col, logEvent, recentCount } from './db.js';
-import { send, sendPings, sendLong } from './telegram.js';
+import { send, sendButtons, sendPings, sendLong } from './telegram.js';
 import { mentorCheckIn } from './push.js';
+import { checkInText, nextReminder } from './mentor-reminders.js';
 import { config } from './config.js';
 import * as system from './system.js';
 import { currentUser, personName, languageRule, isLanguage } from './ctx.js';
@@ -27,8 +28,8 @@ async function recentConversation(limit = 16) {
   return rows.reverse();
 }
 
-async function remember(role, text) {
-  await col('conversation').insertOne({ role, text, ts: new Date() });
+async function remember(role, text, checkIn) {
+  await col('conversation').insertOne({ role, text, ts: new Date(), ...(checkIn ? { checkIn } : {}) });
 }
 
 function summarizeLogs(logs) {
@@ -78,8 +79,7 @@ function behaviorNote(logs) {
 
 // ---------- the coach's mind ----------
 
-function partOfDayNow() {
-  const h = new Date().getHours();
+function partOfDay(h) {
   return h < 5 ? 'the middle of the night' : h < 12 ? 'morning' : h < 17 ? 'afternoon' : h < 22 ? 'evening' : 'late night';
 }
 
@@ -359,7 +359,7 @@ export function parseResponse(raw) {
   return { reply: raw, actions: [] };
 }
 
-async function think(finalUserContent, image = null) {
+async function think(finalUserContent, image = null, clock = users.localClock(currentUser()?.tz)) {
   const [profile, logs, reading, history, energy, state, pursuitRows, shelf] = await Promise.all([
     getProfile(),
     recentLogs(),
@@ -386,8 +386,8 @@ async function think(finalUserContent, image = null) {
     energy,
     state,
     pursuits,
-    now: new Date().toLocaleString('en-IE', { timeZone: config.timezone }),
-    partOfDay: partOfDayNow(),
+    now: clock.localTimestamp,
+    partOfDay: partOfDay(clock.hour),
   });
 
   const evidence = users.can(currentUser(), 'books') ? readingEvidence(shelf, finalUserContent) : '';
@@ -632,7 +632,7 @@ export async function handle(userText, image = null, opts = {}) {
 // The last stretch of conversation, for the web chat to render on load.
 export async function history(limit = 30) {
   const rows = await col('conversation').find().sort({ ts: -1 }).limit(limit).toArray();
-  return rows.reverse().map((m) => ({ role: m.role, text: m.text, ts: m.ts }));
+  return rows.reverse().map((m) => ({ role: m.role, text: m.text, ts: m.ts, checkIn: m.checkIn }));
 }
 
 async function notifyMentor() {
@@ -644,14 +644,26 @@ async function notifyMentor() {
 }
 
 // Proactive check-in fired by the scheduler.
-export async function checkIn(kind) {
-  const trigger =
-    kind === 'morning'
-      ? "(Morning check-in — he hasn't messaged yet. Open his day warmly and briefly, and as a COACH: beyond 'how'd you sleep', often point him at what matters today — a nudge toward a goal or a pursuit, or a question that moves him forward. Not just a greeter.)"
-      : "(Evening check-in — he hasn't messaged. In one or two sentences, gently close out his day (notice what actually happened from the data) and nod lightly to tomorrow. Warm and brief — a goodnight from someone in his corner, never a report.)";
-  const { reply } = await think(trigger);
-  await remember('coach', reply);
-  await Promise.all([send(reply), notifyMentor()]);
+export async function checkIn(kind, clock = users.localClock(currentUser()?.tz)) {
+  if (!users.can(currentUser(), 'mentor')) return;
+  const [shelf, reminders] = await Promise.all([
+    col('books').findOne({ _id: 'library' }),
+    col('conversation').find({
+      'checkIn.task': { $exists: true },
+      ts: { $gte: new Date(clock.at.getTime() - 7 * 86400000) },
+    }).toArray(),
+  ]);
+  const task = nextReminder(shelf?.books || [], reminders, clock);
+  const body = task ? `A task from your Do list is ready to revisit: ${task.title}`
+    : kind === 'morning'
+      ? 'Good morning. What would make today feel well spent?'
+      : 'What went well today, and what would you like to pick up tomorrow?';
+  const reply = checkInText(clock, body);
+  await remember('coach', reply, { kind, date: clock.date, ...(task ? { task: task.link } : {}) });
+  const telegram = task
+    ? sendButtons(reply, [{ text: 'Open in readKept', url: `${config.appUrl}/app#mentor` }])
+    : send(reply);
+  await Promise.all([telegram, notifyMentor()]);
 }
 
 // After a quick shortcut log, decide whether to wake the coach to NOTICE a
@@ -725,9 +737,10 @@ function renderWeekly(a, b, state, prevSnap) {
 
 // Sunday week-in-review: a short warm reflection + a trend report card; saves a snapshot
 // each week so movement over time accrues (and feeds the future dashboard).
-export async function weeklyReview() {
+export async function weeklyReview(clock = users.localClock(currentUser()?.tz)) {
+  if (!users.can(currentUser(), 'mentor')) return;
   const DAY = 24 * 60 * 60 * 1000;
-  const now = Date.now();
+  const now = clock.at.getTime();
   const thisStart = new Date(now - 7 * DAY);
   const lastStart = new Date(now - 14 * DAY);
   const [thisLogs, lastLogs, state, prevSnap] = await Promise.all([
@@ -743,9 +756,10 @@ export async function weeklyReview() {
   const trigger =
     '(Weekly review — Sunday. His week vs last week, as data: ' +
     JSON.stringify({ thisWeek: a, lastWeek: b, level: state.level, rank: state.rank, domainRanks: state.domainRanks, streak: state.streak }) +
-    '. Write a SHORT, warm reflection (2–4 sentences): name the ONE trend that matters most — a rise worth celebrating or a dip worth getting curious about — and nod gently at the week ahead. Do NOT recite all the numbers; the report card below already shows them.)';
-  const { reply } = await think(trigger);
-  await remember('coach', reply);
+    '. Write a SHORT, warm reflection (2–4 sentences): name the ONE trend that matters most — a rise worth celebrating or a dip worth getting curious about — and nod gently at the week ahead. Do NOT recite all the numbers; the report card below already shows them. Omit dates and weekdays from the reflection.)';
+  const { reply: reflection } = await think(trigger, null, clock);
+  const reply = checkInText(clock, reflection);
+  await remember('coach', reply, { kind: 'weekly', date: clock.date });
   await Promise.all([notifyMentor(), (async () => {
     await send(reply);
     await send('```\n' + block + '\n```');

@@ -16,9 +16,9 @@ const runners = {
   'daily-thought': () => push.dailyThought(currentUser()),
   'quiz-nudge': () => push.quizNudge(currentUser()),
   'idle-nudge': () => push.idleNudge(currentUser()),
-  'coach-morning': () => coach.checkIn('morning'),
-  'coach-evening': () => coach.checkIn('evening'),
-  'coach-weekly': () => coach.weeklyReview(),
+  'coach-morning': (clock) => coach.checkIn('morning', clock),
+  'coach-evening': (clock) => coach.checkIn('evening', clock),
+  'coach-weekly': (clock) => coach.weeklyReview(clock),
   backup: () => runBackup(),
 };
 
@@ -99,8 +99,9 @@ export async function scheduleAgents() {
       console.error('[runtime] tick could not load users:', err.message);
       return;
     }
+    const tickAt = new Date();
     for (const u of active) {
-      const now = users.localNow(u.tz);
+      const now = users.localClock(u.tz, tickAt);
       for (const agent of agents) {
         if (agent.id.startsWith('coach-') && !users.can(u, 'mentor')) continue;
         if (agent.ownerOnly && u.role !== 'owner') continue; // e.g. the backup runs once
@@ -108,9 +109,9 @@ export async function scheduleAgents() {
         if (users.alreadyRan(u, agent.id, now.date)) continue;
         try {
           // Mark first: a crash mid-run must not cause a retry loop every minute.
-          await users.recordRun(u._id, agent.id, now.date);
+          if (!await users.recordRun(u._id, agent.id, now.date)) continue;
           console.log(`[runtime] "${agent.id}" for ${u._id} (${u.tz})`);
-          await runAs(u, () => runners[agent.id]());
+          await runAs(u, () => runners[agent.id](now));
         } catch (err) {
           console.error(`[runtime] "${agent.id}" failed for ${u._id}:`, err.message);
         }
