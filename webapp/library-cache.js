@@ -30,7 +30,14 @@ globalThis.createKeptLibraryCache = function ({ local, session, owner = null }) 
     },
     recoveries() {
       return [get(session, legacy + ':pending'), get(local, legacy)]
-        .filter((v) => v && Array.isArray(v.books) && v.books.length);
+        .filter((v) => {
+          if (!v || !Array.isArray(v.books) || !v.books.length) return false;
+          if (v.owner != null) return !!owner && v.owner === owner;
+          // An unlabelled export may contain another reader's notes on a shared device.
+          // Return it only when its complete book records already belong to this shelf.
+          const records = new Map(initial.books.map(book => [book.id, JSON.stringify(book)]));
+          return v.books.every(book => records.get(book.id) === JSON.stringify(book));
+        });
     },
     backup(state) { put(local, key + ':recovery:' + Date.now(), { ...state, owner }); }
   };

@@ -174,7 +174,7 @@ ok(app.body.includes('function freeSpent'), 'and running out is handled as an of
     ok(r.status === 401 || r.status === 405, `${p} still requires an account`, `got ${r.status}`);
   }
   ok(/free tries/i.test(privacy.body), '/privacy declares the free-tries cookie');
-  ok(/Five cookies/i.test(privacy.body) && /if you enable notifications/i.test(privacy.body),
+  ok(/offline cookie/i.test(privacy.body) && /if you enable notifications/i.test(privacy.body),
     '/privacy declares the notification device cookie');
 }
 

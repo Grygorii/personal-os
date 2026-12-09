@@ -832,6 +832,8 @@
   <section id="view-quiz" hidden>
     <h1 id="quiz-h">Where did this come from?</h1>
     <p class="sub" id="quiz-sub">One of your own thoughts. Name the book it came out of.</p>
+    <label id="quiz-scope-label" for="quiz-scope" hidden>Review</label>
+    <select id="quiz-scope" hidden aria-labelledby="quiz-scope-label"></select>
     <div id="quiz-body"></div>
   </section>
 
@@ -898,19 +900,40 @@
 <script src="/reader-passages.js"></script>
 <script src="/book-import.js"></script>
 <script>
+const pendingLogoutKey="kept-finish-logout";
+const pendingLogout=localStorage.getItem(pendingLogoutKey);
+const finishingLogout=!!pendingLogout && (window.__me?.offline||pendingLogout===window.__me?.offlineKey);
+let signingOut=false;
+if(pendingLogout && !window.__me?.offline){
+  if(finishingLogout&&window.__me?.id){signingOut=true;location.replace("/auth/logout");}
+  else localStorage.removeItem(pendingLogoutKey);
+}
+document.addEventListener("click",ev=>{
+  const link=ev.target.closest?.('a[href="/auth/logout"]');
+  if(!link) return;
+  signingOut=true;
+  const marker=offlineMarker();
+  if(marker) localStorage.removeItem("kept-offline:"+marker);
+  localStorage.setItem(pendingLogoutKey,marker||"local");
+  document.cookie="kept_reader=; Path=/; Secure; SameSite=Lax; Max-Age=0";
+  if(!navigator.onLine||window.__me?.offline){
+    ev.preventDefault();location.replace("/app");
+  }
+},true);
 function offlineMarker(){
   return (document.cookie.match(/(?:^|; *)kept_reader=([a-f0-9]{64})(?:;|$)/)||[])[1]||"";
 }
 const offlineShell=!!window.__me?.offline;
 const startMarker=offlineMarker();
-if(offlineShell){
-  const id=startMarker&&localStorage.getItem("kept-offline:"+startMarker);
+if(offlineShell||signingOut){
+  const id=!finishingLogout&&startMarker&&localStorage.getItem("kept-offline:"+startMarker);
   window.__me={offline:true,guest:!id,id:id||null,mentor:false,owner:false,can:[]};
 }else if(window.__me?.id&&startMarker&&startMarker===window.__me.offlineKey){
   localStorage.setItem("kept-offline:"+startMarker,window.__me.id);
 }
 try{const theme=localStorage.getItem("kept-theme");if(["dark","light"].includes(theme))document.documentElement.dataset.theme=theme;}catch{}
 function verifyLocalSession(){
+  if(signingOut) return false;
   if(offlineMarker()!==startMarker){location.reload();return false;}
   return true;
 }
@@ -3450,7 +3473,7 @@ step("opened");
 if(GUEST) $("guestbar").hidden=false;
 if(offlineShell){
   $("guestbar").hidden=false;
-  $("guestbar").querySelector("span").textContent="Offline reading · changes are saved on this device.";
+  $("guestbar").querySelector("span").textContent=finishingLogout?"Local shelf locked. Connect to finish signing out.":"Offline reading · changes are saved on this device.";
   $("guest-signin").style.display="none";
 }
 
@@ -3525,12 +3548,22 @@ function pickWeighted(list){
   return list[list.length-1];
 }
 
-let quizPoolKey="";
+let quizPoolKey="", reviewBook="";
+$("quiz-scope").onchange=event=>{reviewBook=event.target.value;startQuiz();};
+function updateQuizScope(){
+  const titles=new Map(quizPool().map(item=>[item.book.id,item.book.title]));
+  if(!titles.has(reviewBook)) reviewBook="";
+  const select=$("quiz-scope");
+  select.replaceChildren(new Option("Guess the book · all books",""));
+  for(const [id,title] of titles)select.add(new Option("Recall ideas · "+title,id));
+  select.value=reviewBook;
+  select.hidden=$("quiz-scope-label").hidden=titles.size<2;
+}
 function currentQuizPoolKey(){
   return JSON.stringify(quizPool().map(x=>[x.key,x.note.ts,x.note.text,x.book.title]));
 }
 function startQuiz(){
-  quizPoolKey=currentQuizPoolKey();
+  quizPoolKey=currentQuizPoolKey(); updateQuizScope();
   quiz={asked:[],results:[],current:null};
   $("quiz-h").textContent="Where did this come from?";
   $("quiz-sub").textContent="One of your own thoughts. Name the book it came out of.";
@@ -3562,7 +3595,7 @@ function nextQuestion(){
 
   // Two books with one thought each is already a real question. The only thing that isn't
   // is a single book, where the answer is the only book you own.
-  if(books===1){ singleBookRecall(pool); return; }
+  if(books===1||reviewBook){singleBookRecall(reviewBook?pool.filter(item=>item.book.id===reviewBook):pool);return;}
   if(books<2){
     body.innerHTML=`<div class="qempty"><b>Not enough to play with yet</b>
       Save a thought in a book and this becomes the useful half of Kept:
@@ -3886,7 +3919,7 @@ function endRound(){
 })();
 
 /* ---- Nobody should have to update anything ----
-   Page loads already fetch fresh code (no-store, and the service worker caches nothing), but
+   Online page loads already fetch fresh code; a running page still needs to notice releases, and
    an installed app can sit open on a phone for days and keep running whatever it started
    with. This checks the running build when you come back to the app, and quietly reloads if
    it has moved on.

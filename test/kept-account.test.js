@@ -21,11 +21,16 @@ test('guest draft is claimed by one account, not a second reader or signed-out v
   assert.deepEqual(createKeptLibraryCache({local,session,owner:'B'}).initial.books,[]);
   assert.deepEqual(createKeptLibraryCache({local,session}).initial.books,[]);
 });
-test('unlabelled legacy notes remain downloadable but are not adopted by any account',()=>{
-  const local=memory(),session=memory();local.setItem('reading-journal-v1',JSON.stringify({books:[book('legacy')]}));
-  const c=createKeptLibraryCache({local,session,owner:'B'});
-  assert.deepEqual(c.initial.books,[]);assert.equal(c.recoveries()[0].books[0].title,'legacy');
+test('unlabelled legacy copies stay on disk and are never offered to another account',()=>{
+  const local=memory(),session=memory(),old={books:[book('legacy')]};
+  local.setItem('reading-journal-v1',JSON.stringify(old));
+  assert.deepEqual(createKeptLibraryCache({local,session,owner:'B'}).recoveries(),[]);
+  assert.deepEqual(createKeptLibraryCache({local,session}).recoveries(),[]);
+  assert.deepEqual(JSON.parse(local.getItem('reading-journal-v1')),old);
+  local.setItem('reading-journal-v2:user:A',JSON.stringify({...old,owner:'A'}));
+  assert.deepEqual(createKeptLibraryCache({local,session,owner:'A'}).recoveries(),[old]);
 });
+
 test('switching the session in another tab blocks a same-revision stale upload',async()=>{
   let state={books:[book('A draft')],serverRevision:1,syncDirty:true},writes=0;
   const c=createKeptLibrarySync({owner:'A',read:()=>state,write:s=>state=s,request:async(method)=>{
